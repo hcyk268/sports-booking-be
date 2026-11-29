@@ -59,7 +59,7 @@ public class RoleController {
 	@PostMapping("/{code}/permissions/change-request")
 	@ResponseStatus(HttpStatus.ACCEPTED)
 	@PreAuthorize("hasAuthority('ROLE_MANAGE')")
-	@RateLimit(action = "roles.permission-change-otp", maxRequests = 3, timeWindow = 3600)
+	@RateLimit(action = "roles.permission-change-otp", maxRequests = 5, timeWindow = 3600)
 	@Operation(summary = "Request OTP to replace a role's permissions")
 	public ApiResponse<RolePermissionChangeRequestResponse> requestPermissionChange(
 			@AuthenticationPrincipal AuthPrincipal principal,

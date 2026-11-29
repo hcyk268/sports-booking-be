@@ -1,10 +1,12 @@
 package dev.booking.sports.identity.api.dto.response;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 public record TokenResponse(
 		String accessToken,
 		String refreshToken,
 		String tokenType,
-		long expiresIn,
+		@Schema(description = "Access token lifetime in seconds", example = "900") long expiresIn,
 		UserSummaryResponse user) {
 
 	private static final String BEARER = "Bearer";

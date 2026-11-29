@@ -103,7 +103,7 @@ Use synthetic IPNs only for test payments in your sandbox. The same secret must 
 configured in the backend. This tests application processing and does not transfer
 money or verify real SePay delivery. Spring itself does not load `.env` automatically.
 
-Login is limited to 10 attempts per 15 minutes. Scripts retry 429 responses within
+Login is limited to 20 requests per client IP per 15 minutes. Scripts retry 429 responses within
 a bounded retry budget; if the limit remains active, wait for its window to expire.
 
 ## R2 smoke test
