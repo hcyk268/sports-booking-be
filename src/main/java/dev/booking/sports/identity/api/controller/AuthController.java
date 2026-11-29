@@ -67,7 +67,7 @@ public class AuthController {
 	}
 
 	@PostMapping("/resend-verification")
-	@RateLimit(action = "auth.resend-verification", maxRequests = 3, timeWindow = 3600)
+	@RateLimit(action = "auth.resend-verification", maxRequests = 5, timeWindow = 3600)
 	@Operation(summary = "Send the activation link again")
 	public ApiResponse<Void> resendVerification(
 			@Valid @RequestBody EmailOnlyRequest request,
@@ -78,7 +78,7 @@ public class AuthController {
 	}
 
 	@PostMapping("/login")
-	@RateLimit(action = "auth.login", maxRequests = 10, timeWindow = 900)
+	@RateLimit(action = "auth.login", maxRequests = 20, timeWindow = 900)
 	@Operation(summary = "Sign in with email and password")
 	public ApiResponse<TokenResponse> login(
 			@Valid @RequestBody LoginRequest request,
@@ -113,7 +113,7 @@ public class AuthController {
 	}
 
 	@PostMapping("/forgot-password")
-	@RateLimit(action = "auth.forgot-password", maxRequests = 3, timeWindow = 3600)
+	@RateLimit(action = "auth.forgot-password", maxRequests = 5, timeWindow = 3600)
 	@Operation(summary = "Send a one-time code for resetting a forgotten password")
 	public ApiResponse<Void> forgotPassword(
 			@Valid @RequestBody EmailOnlyRequest request,
@@ -134,7 +134,7 @@ public class AuthController {
 	}
 
 	@PostMapping("/change-password/request-otp")
-	@RateLimit(action = "auth.change-password-otp", maxRequests = 3, timeWindow = 3600)
+	@RateLimit(action = "auth.change-password-otp", maxRequests = 5, timeWindow = 3600)
 	@Operation(summary = "Send a one-time code to confirm a password change")
 	public ApiResponse<Void> requestChangePasswordOtp(
 			@AuthenticationPrincipal AuthPrincipal principal,

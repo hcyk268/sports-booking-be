@@ -17,6 +17,9 @@ New users from **register** get role `CUSTOMER` and status `PENDING_VERIFICATION
 **Session**
 
 - `POST /auth/refresh` rotates refresh token on the same device session.
+- Login and refresh return `expiresIn` in **seconds** (default `900`). Send refresh
+  requests without an Authorization header and serialize them across requests/tabs
+  sharing the session; see [API conventions](../api-conventions.md#refresh-token).
 - `POST /auth/logout` (204) ends current session; `POST /auth/logout-all` (204) ends all devices.
 
 **Forgot password**
@@ -61,6 +64,21 @@ New users from **register** get role `CUSTOMER` and status `PENDING_VERIFICATION
 | Replace user roles | All sessions for that user are revoked immediately. |
 | Lock / disable user | All sessions for that user are revoked. |
 | Rate limits | Login, resend verification, forgot password, change-password OTP, role permission OTP → `429` / `TOO_MANY_REQUESTS` when exceeded. |
+
+## Rate limits
+
+Limits use fixed windows, separately for each action and client IP. Successful
+and failed requests reaching the action's rate limiter both consume the quota.
+Exceeding the limit returns `429 TOO_MANY_REQUESTS`; retry after the current
+window ends.
+
+| Action | Maximum requests | Window |
+|--------|------------------|--------|
+| Login | 20 | 15 minutes |
+| Resend verification email | 5 | 1 hour |
+| Forgot-password OTP request | 5 | 1 hour |
+| Change-password OTP request | 5 | 1 hour |
+| Role permission-change OTP request | 5 | 1 hour |
 
 ## Endpoints
 
