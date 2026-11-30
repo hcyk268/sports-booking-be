@@ -20,8 +20,10 @@ import org.springframework.amqp.support.converter.MessageConversionException;
 import dev.booking.sports.notification.config.NotificationRabbitConfig;
 import dev.booking.sports.notification.email.EmailDeliveryException;
 import dev.booking.sports.shared.config.RabbitMQProperties;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class EmailRecoveryServiceTest {
     @Mock RabbitTemplate rabbit;
     EmailRecoveryService recovery;
@@ -39,11 +41,12 @@ class EmailRecoveryServiceTest {
         }).when(rabbit).send(anyString(), anyString(), any(Message.class), any(CorrelationData.class));
     }
 
-    @Test void transientFailureSchedulesNextRetryAndPreservesOriginalBodyAndHeaders() {
+    @Test void transientFailureSchedulesNextRetryAndPreservesOriginalBodyAndHeaders(CapturedOutput output) {
         confirm(true, false);
         var original = MessageBuilder.withBody("json".getBytes()).setHeader("__TypeId__", "EmailQueueMessage")
+                .setMessageId("email-event-123")
                 .setHeader(NotificationRabbitConfig.RETRY_HEADER, 1).build();
-        recovery.recover(original, new EmailDeliveryException("429"));
+        recovery.recover(original, new EmailDeliveryException("secret-provider-response"));
         var copy = ArgumentCaptor.forClass(Message.class);
         verify(rabbit).send(eq(""), eq(NotificationRabbitConfig.retryQueue(2)), copy.capture(), any(CorrelationData.class));
         assertThat(copy.getValue().getBody()).containsExactly(original.getBody());
@@ -51,6 +54,10 @@ class EmailRecoveryServiceTest {
                 .containsAllEntriesOf(Map.of("__TypeId__", "EmailQueueMessage", NotificationRabbitConfig.RETRY_HEADER, 2));
         assertThat(original.getMessageProperties().getHeaders().get(NotificationRabbitConfig.RETRY_HEADER)).isEqualTo(1);
         assertThat(copy.getValue().getMessageProperties().getDeliveryMode()).isEqualTo(MessageDeliveryMode.PERSISTENT);
+        assertThat(copy.getValue().getMessageProperties().getMessageId()).isEqualTo("email-event-123");
+        assertThat(output.getAll()).contains("event=email.retry_scheduled", "messageId=email-event-123",
+                "attempt=2", "retryQueue=" + NotificationRabbitConfig.retryQueue(2), "EmailDeliveryException")
+                .doesNotContain("secret-provider-response");
     }
 
     @Test void exhaustedRetriesGoToDlq() {

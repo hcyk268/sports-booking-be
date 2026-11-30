@@ -8,7 +8,10 @@ import dev.booking.sports.booking.publicapi.BookingPaymentFacade;
 import dev.booking.sports.payment.domain.enums.PaymentStatus;
 import dev.booking.sports.payment.domain.repository.PaymentRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BookingPaymentCancellationService {
@@ -25,6 +28,8 @@ public class BookingPaymentCancellationService {
             if (payment.getStatus() == PaymentStatus.PENDING) {
                 payment.cancel(event.cancelledBy(), event.cancellationReason());
                 payments.flush();
+                CommittedLog.info(log, "event=payment.cancelled paymentId={} bookingId={} fromStatus={} toStatus={}",
+                        payment.getId(), event.bookingId(), PaymentStatus.PENDING, payment.getStatus());
             }
         });
     }

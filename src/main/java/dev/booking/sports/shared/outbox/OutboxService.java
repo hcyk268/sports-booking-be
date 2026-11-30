@@ -9,7 +9,10 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OutboxService {
@@ -20,12 +23,15 @@ public class OutboxService {
 	@Transactional
 	public void enqueue(String aggregateType, UUID aggregateId, String eventType, int eventVersion, Object payload) {
 		String payloadJson = serialize(payload);
-		repository.save(new OutboxEvent(
+		var event = new OutboxEvent(
 				aggregateType,
 				aggregateId.toString(),
 				eventType,
 				eventVersion,
-				payloadJson));
+				payloadJson);
+		repository.save(event);
+		CommittedLog.info(log, "event=outbox.enqueued eventId={} eventType={} aggregateType={} aggregateId={}",
+				event.getEventId(), eventType, aggregateType, aggregateId);
 	}
 
 	private String serialize(Object payload) {

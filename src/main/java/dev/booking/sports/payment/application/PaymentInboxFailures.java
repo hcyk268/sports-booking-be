@@ -13,7 +13,10 @@ import dev.booking.sports.payment.domain.repository.PaymentInboxRepository;
 import dev.booking.sports.payment.domain.repository.PaymentInboxRepository.Claim;
 import dev.booking.sports.shared.outbox.OutboxService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PaymentInboxFailures {
@@ -33,6 +36,8 @@ public class PaymentInboxFailures {
         String reason = error.getClass().getSimpleName();
         if (inbox.getAttempts() >= properties.maxAttempts()) {
             inbox.fail(claim.token(), now, "RETRY_EXHAUSTED: " + reason);
+            CommittedLog.error(log, "event=payment.inbox_retry_exhausted inboxId={} attempt={} maxAttempts={} reason={}",
+                    inbox.getId(), inbox.getAttempts(), properties.maxAttempts(), reason);
             outbox.enqueue("PAYMENT_INBOX", inbox.getId(), PaymentOutboxMessageTypes.REVIEW_REQUIRED,
                     PaymentOutboxMessageTypes.VERSION,
                     new PaymentReviewRequiredEvent(inbox.getId(), null, null, inbox.getInvoiceNumber(),
@@ -43,5 +48,7 @@ public class PaymentInboxFailures {
         long multiplier = 1L << Math.min(inbox.getAttempts() - 1, 6);
         var delay = properties.retryDelay().multipliedBy(multiplier);
         inbox.retry(claim.token(), now, now.plus(delay), reason);
+        CommittedLog.warn(log, "event=payment.inbox_retry_scheduled inboxId={} attempt={} maxAttempts={} nextAttemptAt={} reason={}",
+                inbox.getId(), inbox.getAttempts(), properties.maxAttempts(), inbox.getAvailableAt(), reason);
     }
 }

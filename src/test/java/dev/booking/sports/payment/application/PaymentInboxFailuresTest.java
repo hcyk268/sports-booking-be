@@ -25,7 +25,11 @@ import dev.booking.sports.payment.domain.model.PaymentWebhookInbox;
 import dev.booking.sports.payment.domain.repository.PaymentInboxRepository;
 import dev.booking.sports.payment.domain.repository.PaymentInboxRepository.Claim;
 import dev.booking.sports.shared.outbox.OutboxService;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentInboxFailuresTest {
 
     private final PaymentInboxRepository inboxes = mock(PaymentInboxRepository.class);
@@ -48,7 +52,7 @@ class PaymentInboxFailuresTest {
     }
 
     @Test
-    void retriesWithSanitizedErrorThenFailsAndRaisesReview() {
+    void retriesWithSanitizedErrorThenFailsAndRaisesReview(CapturedOutput output) {
         failures.record(claim, new IllegalStateException("private payload"));
 
         assertThat(inbox.getStatus()).isEqualTo(PaymentInboxStatus.PENDING);
@@ -62,6 +66,9 @@ class PaymentInboxFailuresTest {
         assertThat(inbox.getLastError()).doesNotContain("private payload");
         verify(outbox).enqueue(eq("PAYMENT_INBOX"), eq(inbox.getId()),
                 eq(PaymentOutboxMessageTypes.REVIEW_REQUIRED), eq(PaymentOutboxMessageTypes.VERSION), any());
+        assertThat(output.getAll()).contains("event=payment.inbox_retry_scheduled", "nextAttemptAt=",
+                "event=payment.inbox_retry_exhausted", "inboxId=" + inbox.getId(), "attempt=2", "maxAttempts=2")
+                .doesNotContain("private payload");
     }
 
     @Test

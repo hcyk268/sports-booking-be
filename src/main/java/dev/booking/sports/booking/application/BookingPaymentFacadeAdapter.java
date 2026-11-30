@@ -23,7 +23,10 @@ import lombok.RequiredArgsConstructor;
 import dev.booking.sports.shared.outbox.OutboxService;
 import dev.booking.sports.booking.domain.event.*;
 import dev.booking.sports.booking.domain.enums.BookingSlotStatus;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 class BookingPaymentFacadeAdapter implements BookingPaymentFacade {
@@ -55,7 +58,10 @@ class BookingPaymentFacadeAdapter implements BookingPaymentFacade {
                     && slot.getStatus() != BookingSlotStatus.PENDING_PAYMENT)) {
             return false;
         }
+        var previousStatus = booking.getStatus();
         booking.confirm(now);
+        CommittedLog.info(log, "event=booking.confirmed bookingId={} fromStatus={} toStatus={}",
+                bookingId, previousStatus, booking.getStatus());
         outbox.enqueue(BookingOutboxMessageTypes.BOOKING_AGGREGATE_TYPE, bookingId,
                 BookingOutboxMessageTypes.BOOKING_CONFIRMED, BookingOutboxMessageTypes.EVENT_VERSION,
                 new BookingConfirmedEvent(bookingId, booking.getBookingCode(), booking.getCustomerId(),
@@ -133,6 +139,8 @@ class BookingPaymentFacadeAdapter implements BookingPaymentFacade {
         }
         if (booking.getStatus() == BookingStatus.HELD) {
             booking.startPayment(now);
+            CommittedLog.info(log, "event=booking.payment_started bookingId={} fromStatus={} toStatus={}",
+                    bookingId, BookingStatus.HELD, booking.getStatus());
         }
     }
 }

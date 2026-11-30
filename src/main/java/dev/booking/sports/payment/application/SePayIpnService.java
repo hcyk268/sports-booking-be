@@ -23,10 +23,14 @@ import dev.booking.sports.payment.infrastructure.sepay.SePayTransactionTime;
 import dev.booking.sports.shared.exception.ApiException;
 import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
+import dev.booking.sports.payment.domain.enums.PaymentInboxStatus;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.DeserializationFeature;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SePayIpnService {
@@ -84,14 +88,25 @@ public class SePayIpnService {
                 PaymentProvider.SEPAY, properties.environment(), properties.merchantId(), key);
         if (existing.isEmpty()) {
             repository.save(inbox);
+            CommittedLog.info(log, "event=payment.ipn_received inboxId={} provider={} environment={} status={}",
+                    inbox.getId(), inbox.getProvider(), inbox.getEnvironment(), inbox.getStatus());
+            if (inbox.getStatus() == PaymentInboxStatus.REVIEW_REQUIRED) {
+                CommittedLog.warn(log, "event=payment.review_required inboxId={} reason={}",
+                        inbox.getId(), invalidTransactionTime ? "INVALID_TRANSACTION_TIME" : "UNSUPPORTED_NOTIFICATION_TYPE");
+            }
             return;
         }
         if (!existing.get().hasPayloadHash(payloadHash)
                 && repository.findByProviderAndEnvironmentAndMerchantIdAndDeduplicationKey(
                     PaymentProvider.SEPAY, properties.environment(), properties.merchantId(), key + ":" + payloadHash).isEmpty()) {
             var conflict = notification(request, key + ":" + payloadHash, payloadHash, payload, occurredAt);
-            repository.save(PaymentWebhookInbox.receiveForReview(conflict, now,
-                    "Conflicting financial content for notification " + key));
+            var conflictingInbox = PaymentWebhookInbox.receiveForReview(conflict, now,
+                    "Conflicting financial content for notification " + key);
+            repository.save(conflictingInbox);
+            CommittedLog.warn(log, "event=payment.review_required inboxId={} originalInboxId={} reason=CONFLICTING_NOTIFICATION",
+                    conflictingInbox.getId(), existing.get().getId());
+        } else {
+            CommittedLog.info(log, "event=payment.ipn_duplicate inboxId={}", existing.get().getId());
         }
     }
 

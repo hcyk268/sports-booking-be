@@ -11,7 +11,10 @@ import dev.booking.sports.booking.domain.repository.BookingRepository;
 import dev.booking.sports.court.publicapi.CourtFacade;
 import dev.booking.sports.shared.exception.ApiException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BookingCompletionService {
@@ -35,6 +38,8 @@ public class BookingCompletionService {
         }
         booking.complete(now);
         bookings.flush();
+        CommittedLog.info(log, "event=booking.completed bookingId={} fromStatus={} toStatus={} actorId={}",
+                id, BookingStatus.CONFIRMED, booking.getStatus(), viewer.userId());
         return BookingResponse.from(booking);
     }
 }

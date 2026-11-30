@@ -11,6 +11,8 @@ import dev.booking.sports.shared.messaging.ConfirmedRabbitPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.core.JacksonException;
+import dev.booking.sports.shared.logging.CommittedLog;
+import dev.booking.sports.shared.logging.FailureLog;
 
 @Service
 @RequiredArgsConstructor
@@ -29,11 +31,16 @@ public class BookingNotificationRecoveryService {
         if (!permanent && attempts < BookingNotificationRabbitConfig.MAX_RETRIES) {
             copy.getMessageProperties().setHeader(BookingNotificationRabbitConfig.RETRY_HEADER, attempts + 1);
             publisher.publish("", BookingNotificationRabbitConfig.retryQueue(attempts + 1), copy);
-            log.warn("Booking notification scheduled for retry {}", attempts + 1);
+            log.warn("event=notification.retry_scheduled messageId={} attempt={} maxRetries={} retryQueue={} reason={}",
+                    CommittedLog.safe(copy.getMessageProperties().getMessageId()), attempts + 1,
+                    BookingNotificationRabbitConfig.MAX_RETRIES, BookingNotificationRabbitConfig.retryQueue(attempts + 1),
+                    failure.getClass().getSimpleName(), FailureLog.diagnostic(failure));
         } else {
             publisher.publish(NotificationRabbitConfig.DEAD_LETTER_EXCHANGE,
                     BookingNotificationRabbitConfig.DLQ_ROUTING_KEY, copy);
-            log.error("Booking notification moved to DLQ after {} retries", attempts);
+            log.error("event=notification.dead_lettered messageId={} attempts={} permanent={} reason={}",
+                    CommittedLog.safe(copy.getMessageProperties().getMessageId()), attempts, permanent,
+                    failure.getClass().getSimpleName(), FailureLog.diagnostic(failure));
         }
     }
 }

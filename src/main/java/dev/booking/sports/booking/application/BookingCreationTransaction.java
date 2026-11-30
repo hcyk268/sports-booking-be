@@ -23,7 +23,10 @@ import dev.booking.sports.shared.exception.ApiException;
 import dev.booking.sports.shared.outbox.OutboxService;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BookingCreationTransaction {
@@ -88,6 +91,8 @@ public class BookingCreationTransaction {
                         customerId, booking.getTotalAmount(), booking.getCurrency(),
                         booking.getHoldExpiresAt(), now, slots));
 
+        CommittedLog.info(log, "event=booking.hold_created bookingId={} status={} slotCount={} holdExpiresAt={}",
+                booking.getId(), booking.getStatus(), slots.size(), booking.getHoldExpiresAt());
         return BookingResponse.from(booking);
     }
 }

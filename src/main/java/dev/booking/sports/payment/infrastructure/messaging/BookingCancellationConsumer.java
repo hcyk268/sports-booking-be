@@ -13,6 +13,9 @@ import dev.booking.sports.payment.application.BookingPaymentCancellationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.ObjectMapper;
+import java.util.UUID;
+import dev.booking.sports.shared.logging.CommittedLog;
+import dev.booking.sports.shared.logging.FailureLog;
 
 @Component
 @RequiredArgsConstructor
@@ -27,14 +30,22 @@ public class BookingCancellationConsumer {
             messageConverter = "rawPaymentCancellationMessageConverter", ackMode = "MANUAL")
     public void consume(Message raw, Channel channel,
             @Header(AmqpHeaders.DELIVERY_TAG) long deliveryTag) throws IOException {
+        if (raw.getMessageProperties().getMessageId() == null) {
+            raw.getMessageProperties().setMessageId(UUID.randomUUID().toString());
+        }
         try {
             var message = objectMapper.readValue(raw.getBody(), BookingCancellationMessage.class);
+            raw.getMessageProperties().setMessageId(message.eventId().toString());
             service.cancelPendingPayment(message.payload());
+            log.info("event=payment.cancellation_message_processed eventId={} bookingId={}",
+                    message.eventId(), message.payload().bookingId());
         } catch (RuntimeException failure) {
             try {
                 recovery.recover(raw, failure);
             } catch (RuntimeException recoveryFailure) {
-                log.error("Could not confirm payment cancellation recovery; retaining original delivery", recoveryFailure);
+                log.error("event=payment.cancellation_recovery_failed messageId={} reason={}",
+                        CommittedLog.safe(raw.getMessageProperties().getMessageId()),
+                        recoveryFailure.getClass().getSimpleName(), FailureLog.diagnostic(recoveryFailure));
                 try { Thread.sleep(1_000); }
                 catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
                 channel.basicNack(deliveryTag, false, true);
