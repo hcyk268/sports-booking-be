@@ -15,6 +15,7 @@ an operation is implemented.
 | Change business logic or dependencies | [System architecture](architecture/architecture.md) and [module boundaries](architecture/module-boundaries.md) |
 | Change payment persistence | [Payment database contract](payment-schema.md) and [Payment API](api/modules/payment-api.md) |
 | Diagnose asynchronous delivery | [RabbitMQ operations](guides/rabbitmq-operations.md) |
+| Inspect production request logs | [Application logs](guides/logging.md) |
 | Prepare demo data or sandbox checkout | [UAT seed data](guides/uat-seed-data.md) |
 
 ## Updating documentation

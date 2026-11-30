@@ -7,6 +7,7 @@ import dev.booking.sports.payment.config.PaymentInboxProperties;
 import dev.booking.sports.payment.domain.repository.PaymentInboxRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.FailureLog;
 
 @Service
 @RequiredArgsConstructor
@@ -27,7 +28,8 @@ public class PaymentInboxWorker {
             try {
                 processor.process(claim.get());
             } catch (RuntimeException error) {
-                log.warn("Payment inbox {} failed: {}", claim.get().id(), error.getClass().getSimpleName());
+                log.warn("event=payment.inbox_processing_failed inboxId={} reason={}",
+                        claim.get().id(), error.getClass().getSimpleName(), FailureLog.diagnostic(error));
                 failures.record(claim.get(), error);
             }
         }

@@ -19,7 +19,10 @@ import dev.booking.sports.shared.exception.ConcurrencyErrorCode;
 import dev.booking.sports.shared.outbox.OutboxService;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BookingCancellationService {
@@ -47,6 +50,7 @@ public class BookingCancellationService {
         }
 
         Instant now = Instant.now();
+        var previousStatus = booking.getStatus();
         booking.cancel(viewer.userId(), request.reason(), now);
         bookingRepository.flush();
 
@@ -72,6 +76,8 @@ public class BookingCancellationService {
                                         slot.getEndAt(),
                                         slot.getPriceAmount()))
                                 .toList()));
+        CommittedLog.info(log, "event=booking.cancelled bookingId={} fromStatus={} toStatus={} actorId={}",
+                booking.getId(), previousStatus, booking.getStatus(), viewer.userId());
         return BookingResponse.from(booking);
     }
 }

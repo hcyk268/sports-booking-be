@@ -15,6 +15,8 @@ import dev.booking.sports.notification.config.NotificationRabbitConfig;
 import dev.booking.sports.notification.email.EmailDeliveryException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
+import dev.booking.sports.shared.logging.FailureLog;
 
 @Service
 @RequiredArgsConstructor
@@ -34,11 +36,16 @@ public class EmailRecoveryService {
         if (!permanent && attempts < NotificationRabbitConfig.MAX_RETRIES) {
             copy.getMessageProperties().setHeader(NotificationRabbitConfig.RETRY_HEADER, attempts + 1);
             publisher.publish("", NotificationRabbitConfig.retryQueue(attempts + 1), copy);
-            log.warn("Email scheduled for retry {}", attempts + 1);
+            log.warn("event=email.retry_scheduled messageId={} attempt={} maxRetries={} retryQueue={} reason={}",
+                    CommittedLog.safe(copy.getMessageProperties().getMessageId()), attempts + 1,
+                    NotificationRabbitConfig.MAX_RETRIES, NotificationRabbitConfig.retryQueue(attempts + 1),
+                    failure.getClass().getSimpleName(), FailureLog.diagnostic(failure));
         } else {
             publisher.publish(NotificationRabbitConfig.DEAD_LETTER_EXCHANGE,
                     NotificationRabbitConfig.EMAIL_DLQ_ROUTING_KEY, copy);
-            log.error("Email moved to DLQ after {} retries; administrator replay required", attempts);
+            log.error("event=email.dead_lettered messageId={} attempts={} permanent={} queue={} reason={}",
+                    CommittedLog.safe(copy.getMessageProperties().getMessageId()), attempts, permanent,
+                    NotificationRabbitConfig.EMAIL_DLQ, failure.getClass().getSimpleName(), FailureLog.diagnostic(failure));
         }
     }
 
@@ -48,6 +55,7 @@ public class EmailRecoveryService {
         while (replayed < limit && Boolean.TRUE.equals(rabbitTemplate.execute(this::replayOne))) {
             replayed++;
         }
+        if (replayed > 0) log.info("event=email.dead_letters_replayed count={}", replayed);
         return replayed;
     }
 

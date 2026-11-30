@@ -16,6 +16,9 @@ import dev.booking.sports.notification.email.EmailSender;
 import dev.booking.sports.notification.service.EmailRecoveryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import java.util.UUID;
+import dev.booking.sports.shared.logging.CommittedLog;
+import dev.booking.sports.shared.logging.FailureLog;
 
 @Slf4j
 @Component
@@ -30,18 +33,29 @@ public class EmailConsumer {
     @RabbitListener(queues = NotificationRabbitConfig.EMAIL_QUEUE, messageConverter = "rawEmailMessageConverter")
     public void consume(Message raw, Channel channel,
             @Header(AmqpHeaders.DELIVERY_TAG) long deliveryTag) throws IOException {
+        if (raw.getMessageProperties().getMessageId() == null) {
+            raw.getMessageProperties().setMessageId(UUID.randomUUID().toString());
+        }
         try {
             Object decoded = converter.fromMessage(raw);
             if (!(decoded instanceof EmailQueueMessage message)
                     || message.outboxEventId() == null || message.email() == null) {
                 throw new MessageConversionException("Invalid email queue message");
             }
-            deliveryDedupService.deliverOnce(message.outboxEventId(), () -> emailSender.send(message.email()));
+            raw.getMessageProperties().setMessageId(message.outboxEventId().toString());
+            boolean sent = deliveryDedupService.deliverOnce(message.outboxEventId(), () -> emailSender.send(message.email()));
+            if (sent) {
+                log.info("event=email.send_accepted eventId={}", message.outboxEventId());
+            } else {
+                log.debug("event=email.duplicate_skipped eventId={}", message.outboxEventId());
+            }
         } catch (RuntimeException failure) {
             try {
                 recovery.recover(raw, failure);
             } catch (RuntimeException recoveryFailure) {
-                log.error("Could not confirm email retry/DLQ publication; retaining original delivery", recoveryFailure);
+                log.error("event=email.recovery_failed messageId={} reason={}",
+                        CommittedLog.safe(raw.getMessageProperties().getMessageId()),
+                        recoveryFailure.getClass().getSimpleName(), FailureLog.diagnostic(recoveryFailure));
                 // Bound the requeue rate if a target queue is full while the source remains available.
                 try { Thread.sleep(1_000); }
                 catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }

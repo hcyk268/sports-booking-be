@@ -10,6 +10,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import dev.booking.sports.shared.config.OutboxProperties;
 
 import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
+import dev.booking.sports.shared.logging.FailureLog;
 
 @Slf4j
 @Component
@@ -61,20 +63,27 @@ public class OutboxRelay {
 					"No OutboxPublicationHandler for event type " + message.getEventType(),
 					properties.maxRetries(),
 					nextAvailableAt(message));
-			log.error("Outbox event {} has no handler for type {}", message.getEventId(), message.getEventType());
+			CommittedLog.error(log, "event=outbox.handler_missing eventId={} eventType={} aggregateId={} attempt={} status={}",
+					message.getEventId(), message.getEventType(), message.getAggregateId(), message.getAttempts(), message.getStatus());
 			return;
 		}
 
 		try {
 			handler.publish(message);
 			message.markPublished(Instant.now());
+			CommittedLog.info(log, "event=outbox.published eventId={} eventType={} aggregateId={} attempt={}",
+					message.getEventId(), message.getEventType(), message.getAggregateId(), message.getAttempts());
 		}
 		catch (Exception exception) {
 			message.recordFailure(exception.toString(), properties.maxRetries(), nextAvailableAt(message));
-			log.warn("Outbox event {} failed on attempt {}: {}",
-					message.getEventId(), message.getAttempts(), exception.getMessage(), exception);
+			log.warn("event=outbox.publish_failed eventId={} attempt={} reason={}",
+					message.getEventId(), message.getAttempts(), exception.getClass().getSimpleName(), FailureLog.diagnostic(exception));
 			if (message.getStatus() == OutboxStatus.FAILED) {
-				log.error("Outbox event {} exhausted retries; administrator replay required", message.getEventId());
+				CommittedLog.error(log, "event=outbox.retry_exhausted eventId={} eventType={} aggregateId={} attempt={}",
+						message.getEventId(), message.getEventType(), message.getAggregateId(), message.getAttempts());
+			} else {
+				CommittedLog.warn(log, "event=outbox.retry_scheduled eventId={} attempt={} nextAttemptAt={}",
+						message.getEventId(), message.getAttempts(), message.getAvailableAt());
 			}
 		}
 	}

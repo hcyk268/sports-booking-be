@@ -49,7 +49,11 @@ import dev.booking.sports.shared.outbox.OutboxService;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import tools.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentInboxProcessorTest {
 
     private final PaymentInboxRepository inboxes = mock(PaymentInboxRepository.class);
@@ -113,7 +117,7 @@ class PaymentInboxProcessorTest {
     }
 
     @Test
-    void settlesAndPublishesExactlyOnceThenTreatsDuplicateAsProcessed() {
+    void settlesAndPublishesExactlyOnceThenTreatsDuplicateAsProcessed(CapturedOutput output) {
         processor.process(claim);
 
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
@@ -138,10 +142,14 @@ class PaymentInboxProcessorTest {
         assertThat(duplicate.getStatus()).isEqualTo(PaymentInboxStatus.PROCESSED);
         verifyNoInteractions(bookings, outbox);
         verify(transactions, never()).saveAndFlush(any(PaymentTransaction.class));
+        assertThat(output.getAll()).contains("event=payment.succeeded", "paymentId=" + payment.getId(),
+                "bookingId=" + bookingId, "inboxId=" + inbox.getId(), "event=payment.inbox_duplicate")
+                .doesNotContain("signature", "signed", "\"order\"");
+        assertThat(output.getAll().split("event=payment.succeeded", -1)).hasSize(2);
     }
 
     @Test
-    void financialMismatchIsRetainedForReviewAndPausesCheckout() {
+    void financialMismatchIsRetainedForReviewAndPausesCheckout(CapturedOutput output) {
         createInbox(payload("ORDER_PAID", "CAPTURED", "APPROVED", "60000", "VND"), "ORDER_PAID",
                 createdAt.plusSeconds(30));
 
@@ -154,6 +162,8 @@ class PaymentInboxProcessorTest {
         assertThat(savedReceipt.getResolutionStatus()).isEqualTo(PaymentResolutionStatus.REVIEW_REQUIRED);
         verify(outbox).enqueue(eq("PAYMENT_INBOX"), eq(inbox.getId()),
                 eq(PaymentOutboxMessageTypes.REVIEW_REQUIRED), eq(PaymentOutboxMessageTypes.VERSION), any());
+        assertThat(output.getAll()).contains("event=payment.review_required", "reason=AMOUNT_MISMATCH",
+                "inboxId=" + inbox.getId()).doesNotContain("event=payment.succeeded", "\"order\"");
     }
 
     @Test

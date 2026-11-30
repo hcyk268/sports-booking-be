@@ -15,6 +15,9 @@ import dev.booking.sports.notification.service.BookingNotificationRecoveryServic
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.ObjectMapper;
+import java.util.UUID;
+import dev.booking.sports.shared.logging.CommittedLog;
+import dev.booking.sports.shared.logging.FailureLog;
 
 @Component
 @RequiredArgsConstructor
@@ -29,13 +32,22 @@ public class BookingNotificationConsumer {
             messageConverter = "rawNotificationMessageConverter")
     public void consume(Message raw, Channel channel,
             @Header(AmqpHeaders.DELIVERY_TAG) long deliveryTag) throws IOException {
+        if (raw.getMessageProperties().getMessageId() == null) {
+            raw.getMessageProperties().setMessageId(UUID.randomUUID().toString());
+        }
         try {
-            handler.handle(objectMapper.readValue(raw.getBody(), BookingNotificationMessage.class));
+            var message = objectMapper.readValue(raw.getBody(), BookingNotificationMessage.class);
+            if (message != null && message.eventId() != null) {
+                raw.getMessageProperties().setMessageId(message.eventId().toString());
+            }
+            handler.handle(message);
         } catch (RuntimeException failure) {
             try {
                 recovery.recover(raw, failure);
             } catch (RuntimeException recoveryFailure) {
-                log.error("Could not confirm booking notification recovery; retaining original delivery", recoveryFailure);
+                log.error("event=notification.recovery_failed messageId={} reason={}",
+                        CommittedLog.safe(raw.getMessageProperties().getMessageId()),
+                        recoveryFailure.getClass().getSimpleName(), FailureLog.diagnostic(recoveryFailure));
                 try { Thread.sleep(1_000); }
                 catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
                 channel.basicNack(deliveryTag, false, true);

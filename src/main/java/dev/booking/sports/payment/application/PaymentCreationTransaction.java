@@ -20,7 +20,10 @@ import dev.booking.sports.payment.domain.repository.PaymentRepository;
 import dev.booking.sports.payment.infrastructure.sepay.SePayCheckoutFactory;
 import dev.booking.sports.shared.exception.ApiException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PaymentCreationTransaction {
@@ -53,6 +56,8 @@ public class PaymentCreationTransaction {
 
         if (replay != null) {
             requireResumable(replay, now);
+            CommittedLog.info(log, "event=payment.checkout_replayed paymentId={} bookingId={} attemptId={}",
+                    payment.getId(), bookingId, replay.getId());
             return finish(customerId, bookingId, payment, replay, booking);
         }
 
@@ -78,6 +83,8 @@ public class PaymentCreationTransaction {
         requirePayablePayment(payment, booking, preparedAt);
         PaymentAttempt attempt = attemptRepository.saveAndFlush(
                 PaymentAttempt.prepare(payment, attemptNumber, spec, preparedAt));
+        CommittedLog.info(log, "event=payment.checkout_created paymentId={} bookingId={} attemptId={} attempt={} status={}",
+                payment.getId(), bookingId, attempt.getId(), attemptNumber, attempt.getStatus());
         return finish(customerId, bookingId, payment, attempt, booking);
     }
 

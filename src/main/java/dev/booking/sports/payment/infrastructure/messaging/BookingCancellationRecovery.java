@@ -9,6 +9,8 @@ import dev.booking.sports.shared.messaging.ConfirmedRabbitPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.core.JacksonException;
+import dev.booking.sports.shared.logging.CommittedLog;
+import dev.booking.sports.shared.logging.FailureLog;
 
 @Service
 @RequiredArgsConstructor
@@ -27,10 +29,15 @@ public class BookingCancellationRecovery {
         if (!permanent && attempts < BookingCancellationRabbitConfig.MAX_RETRIES) {
             copy.getMessageProperties().setHeader(BookingCancellationRabbitConfig.RETRY_HEADER, attempts + 1);
             publisher.publish("", BookingCancellationRabbitConfig.retryQueue(attempts + 1), copy);
-            log.warn("Booking payment cancellation scheduled for retry {}", attempts + 1);
+            log.warn("event=payment.cancellation_retry_scheduled messageId={} attempt={} maxRetries={} retryQueue={} reason={}",
+                    CommittedLog.safe(copy.getMessageProperties().getMessageId()), attempts + 1,
+                    BookingCancellationRabbitConfig.MAX_RETRIES, BookingCancellationRabbitConfig.retryQueue(attempts + 1),
+                    failure.getClass().getSimpleName(), FailureLog.diagnostic(failure));
         } else {
             publisher.publish("", BookingCancellationRabbitConfig.DLQ, copy);
-            log.error("Booking payment cancellation moved to DLQ after {} retries", attempts);
+            log.error("event=payment.cancellation_dead_lettered messageId={} attempts={} permanent={} reason={}",
+                    CommittedLog.safe(copy.getMessageProperties().getMessageId()), attempts, permanent,
+                    failure.getClass().getSimpleName(), FailureLog.diagnostic(failure));
         }
     }
 }

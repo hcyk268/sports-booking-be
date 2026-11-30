@@ -23,7 +23,10 @@ import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.context.ApplicationEventPublisher;
 import dev.booking.sports.notification.realtime.NotificationChangedEvent;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BookingNotificationHandler {
@@ -75,6 +78,9 @@ public class BookingNotificationHandler {
                 notification.getTitle(), notification.getBody(), notification.getResourceType(),
                 notification.getResourceId(), notification.getSourceEventId());
         if (inserted == 0) return;
+
+        CommittedLog.info(log, "event=notification.created eventId={} bookingId={} notificationId={}",
+                message.eventId(), notification.getResourceId(), notificationId);
 
         var recipient = recipients.findByUserId(notification.getRecipientId())
                 .orElseThrow(() -> new IllegalStateException("Booking email recipient is unavailable"));

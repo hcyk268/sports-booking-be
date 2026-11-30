@@ -34,6 +34,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import dev.booking.sports.identity.config.CorsProperties;
 import dev.booking.sports.identity.infrastructure.redis.AuthStateStore;
 import dev.booking.sports.shared.exception.GlobalExceptionHandler;
+import dev.booking.sports.shared.web.RequestLoggingFilter;
 
 @SpringJUnitWebConfig(classes = {SecurityConfig.class, JwtAuthenticationFilter.class, SecurityCorsTest.Config.class})
 @TestPropertySource(properties = "app.cors.allowed-origins=https://sanviet.vn,http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173")
@@ -65,7 +66,8 @@ class SecurityCorsTest {
 
     @BeforeEach
     void setUp() {
-        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(new RequestLoggingFilter()).apply(springSecurity()).build();
     }
 
     @ParameterizedTest
@@ -129,6 +131,8 @@ class SecurityCorsTest {
         mvc.perform(get("/api/v1/users/me").header(HttpHeaders.ORIGIN, "http://localhost:3000"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"))
+                .andExpect(header().exists("X-Request-Id"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "X-Request-Id"))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000"));
     }
 

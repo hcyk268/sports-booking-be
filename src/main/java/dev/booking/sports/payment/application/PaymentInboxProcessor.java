@@ -28,9 +28,12 @@ import dev.booking.sports.shared.config.PaymentSettlementProperties;
 import dev.booking.sports.shared.outbox.OutboxService;
 import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PaymentInboxProcessor {
@@ -102,6 +105,8 @@ public class PaymentInboxProcessor {
         }
         if (receipt.getResolutionStatus() != PaymentResolutionStatus.PENDING) {
             inbox.markProcessed(claim.token(), Instant.now());
+            CommittedLog.info(log, "event=payment.inbox_duplicate inboxId={} paymentId={} transactionId={} resolution={}",
+                    inbox.getId(), receipt.getPaymentId(), receipt.getId(), receipt.getResolutionStatus());
             return;
         }
 
@@ -240,6 +245,8 @@ public class PaymentInboxProcessor {
                 new PaymentSucceededEvent(paymentId, bookingId, attempt.getId(), receipt.getId(),
                         payment.getAmount(), payment.getCurrency(), payment.getSettledAt()));
         inbox.markProcessed(inbox.getLockToken(), Instant.now());
+        CommittedLog.info(log, "event=payment.succeeded paymentId={} bookingId={} attemptId={} transactionId={} inboxId={}",
+                paymentId, bookingId, attempt.getId(), receipt.getId(), inbox.getId());
     }
 
     private boolean sameFacts(PaymentTransaction receipt, PaymentTransaction.Receipt facts) {
@@ -290,6 +297,9 @@ public class PaymentInboxProcessor {
         }
         inbox.requireReview(inbox.getLockToken(), Instant.now(), reason);
         if (changed) {
+            CommittedLog.warn(log, "event=payment.review_required inboxId={} paymentId={} transactionId={} reason={}",
+                    inbox.getId(), receipt == null ? null : receipt.getPaymentId(),
+                    receipt == null ? null : receipt.getId(), reason);
             outbox.enqueue("PAYMENT_INBOX", inbox.getId(), PaymentOutboxMessageTypes.REVIEW_REQUIRED,
                     PaymentOutboxMessageTypes.VERSION,
                     new PaymentReviewRequiredEvent(inbox.getId(), receipt == null ? null : receipt.getPaymentId(),

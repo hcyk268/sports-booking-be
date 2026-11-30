@@ -13,7 +13,10 @@ import dev.booking.sports.shared.outbox.OutboxService;
 import dev.booking.sports.shared.config.PaymentSettlementProperties;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import dev.booking.sports.shared.logging.CommittedLog;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BookingExpiryService {
@@ -28,7 +31,10 @@ public class BookingExpiryService {
         var ids = bookingRepository.lockExpiredHoldIds(limit, now, now.minus(settlementProperties.grace()));
         for (var id : ids) {
             var booking = bookingRepository.findWithSlotsById(id).orElseThrow();
+            var previousStatus = booking.getStatus();
             booking.expire(now);
+            CommittedLog.info(log, "event=booking.expired bookingId={} fromStatus={} toStatus={}",
+                    id, previousStatus, booking.getStatus());
             outboxService.enqueue(
                     BookingOutboxMessageTypes.BOOKING_AGGREGATE_TYPE,
                     booking.getId(),
