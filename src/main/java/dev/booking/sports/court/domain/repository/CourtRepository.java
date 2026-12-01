@@ -49,6 +49,8 @@ public interface CourtRepository
     @Query("select court.id from Court court where court.ownerId = :ownerId")
     List<UUID> findIdsByOwnerId(@Param("ownerId") UUID ownerId);
 
+    boolean existsBySport_Id(UUID sportId);
+
     long countByOwnerIdAndIdIn(
             UUID ownerId,
             Collection<UUID> courtIds);
