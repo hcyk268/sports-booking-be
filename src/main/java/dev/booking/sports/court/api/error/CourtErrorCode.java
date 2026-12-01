@@ -10,6 +10,12 @@ public enum CourtErrorCode implements ErrorCode {
             HttpStatus.BAD_REQUEST,
             "Sport does not exist"),
 
+    SPORT_CATALOGUE_NOT_FOUND(HttpStatus.NOT_FOUND, "Sport does not exist"),
+    SPORT_IMAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "Sport image does not exist"),
+    SPORT_INACTIVE(HttpStatus.CONFLICT, "Sport is inactive"),
+    SPORT_CODE_EXISTS(HttpStatus.CONFLICT, "Sport code already exists"),
+    SPORT_IN_USE(HttpStatus.CONFLICT, "Sport is assigned to one or more courts"),
+
     COURT_NOT_FOUND(
             HttpStatus.NOT_FOUND,
             "Court does not exist"),

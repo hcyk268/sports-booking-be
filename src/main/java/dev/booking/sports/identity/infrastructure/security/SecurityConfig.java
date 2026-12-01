@@ -122,6 +122,8 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/sports",
+                                "/api/v1/sports/{id}",
+                                "/api/v1/sports/{id}/image/{imageId}",
                                 "/api/v1/courts",
                                 "/api/v1/courts/search",
                                 "/api/v1/recommendations/courts",
