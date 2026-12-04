@@ -18,6 +18,7 @@ import dev.booking.sports.court.domain.repository.CourtRepository;
 import dev.booking.sports.court.domain.enums.CourtStatus;
 import dev.booking.sports.court.api.dto.response.CourtScheduleResponse;
 import dev.booking.sports.court.publicapi.CourtFacade;
+import dev.booking.sports.court.publicapi.CourtDailySchedule;
 import dev.booking.sports.court.publicapi.CourtSlotQuote;
 import dev.booking.sports.court.publicapi.CourtSlotSelection;
 
@@ -33,6 +34,16 @@ class CourtFacadeAdapter implements CourtFacade {
     @Override
     public boolean isPublished(UUID courtId) {
         return courtRepository.findByIdAndStatus(courtId, CourtStatus.ACTIVE).isPresent();
+    }
+
+    @Override
+    public CourtDailySchedule getDailySchedule(UUID courtId, LocalDate date) {
+        var schedule = courtScheduleService.getSchedule(courtId, date);
+        return new CourtDailySchedule(schedule.courtId(), schedule.date(), schedule.currency(),
+                schedule.slots().stream()
+                        .map(slot -> new CourtDailySchedule.Slot(slot.startTime(), slot.endTime(),
+                                slot.totalPrice(), slot.priceConfigured(), slot.closed()))
+                        .toList());
     }
 
     @Override

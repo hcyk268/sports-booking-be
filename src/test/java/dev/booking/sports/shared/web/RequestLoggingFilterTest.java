@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.UUID;
+import java.io.IOException;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -121,6 +122,50 @@ class RequestLoggingFilterTest {
         assertThat(logs.list).allSatisfy(event -> assertThat(event.getMDCPropertyMap())
                 .containsEntry("requestId", response.getHeader("X-Request-Id")));
         assertThat(MDC.get("requestId")).isNull();
+    }
+
+    @Test
+    void clientDisconnectKeepsTheHttpStatusAndIsLoggedSeparately() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/v1/notifications/stream");
+        request.setAsyncSupported(true);
+        var response = new MockHttpServletResponse();
+        filter.doFilter(request, response, (req, res) -> req.startAsync(req, res));
+        var async = (MockAsyncContext) request.getAsyncContext();
+
+        async.getListeners().getFirst().onError(new AsyncEvent(async, new IOException("Broken pipe")));
+        async.complete();
+
+        assertThat(logs.list.getLast().getFormattedMessage())
+                .contains("status=200", "clientDisconnected=true").doesNotContain("status=500");
+    }
+
+    @Test
+    void containerIoFailureAfterCommitIsTransportFailureEvenWithAnOsSpecificMessage() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/v1/notifications/stream");
+        request.setAsyncSupported(true);
+        var response = new MockHttpServletResponse();
+        filter.doFilter(request, response, (req, res) -> req.startAsync(req, res));
+        response.flushBuffer();
+        var async = (MockAsyncContext) request.getAsyncContext();
+
+        async.getListeners().getFirst().onError(new AsyncEvent(async, new IOException("Transport closed")));
+        async.complete();
+
+        assertThat(logs.list.getLast().getFormattedMessage()).contains("status=200", "clientDisconnected=true");
+    }
+
+    @Test
+    void unexpectedAsyncErrorsStillLogServerFailure() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/v1/notifications/stream");
+        request.setAsyncSupported(true);
+        var response = new MockHttpServletResponse();
+        filter.doFilter(request, response, (req, res) -> req.startAsync(req, res));
+        var async = (MockAsyncContext) request.getAsyncContext();
+
+        async.getListeners().getFirst().onError(new AsyncEvent(async, new IllegalStateException("Server failure")));
+        async.complete();
+
+        assertThat(logs.list.getLast().getFormattedMessage()).contains("status=500", "clientDisconnected=false");
     }
 
     @Test

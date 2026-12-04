@@ -1,5 +1,6 @@
 package dev.booking.sports.court.publicapi;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -8,6 +9,8 @@ import java.util.UUID;
 
 public interface CourtFacade {
     boolean isPublished(UUID courtId);
+
+    CourtDailySchedule getDailySchedule(UUID courtId, LocalDate date);
 
     Set<UUID> findOwnedCourtIds(UUID providerId);
 

@@ -64,9 +64,31 @@ or authentication-store failure. Revocation is rechecked before writes and on id
 heartbeats, so it is not instantaneous. Limits are per instance. Refresh the access
 token and reconnect after expiry; refresh tokens are not accepted by this endpoint.
 
+Client disconnects and container error/completion/timeout callbacks release local
+connection resources without completing or flushing the emitter again. Once the
+response is committed, async failures do not append a JSON error to the SSE stream;
+clients recover by reconnecting and resynchronizing through REST. A timeout before
+the first response write returns `503 ASYNC_REQUEST_TIMEOUT` as JSON. Unexpected
+application failures are still logged, even when the committed response cannot be
+changed.
+
 The endpoint sets `Cache-Control: no-store` and `X-Accel-Buffering: no`. Deployment
 must still configure proxy idle/write timeouts, buffering and CORS. Interrupting a
 stalled write is best effort; servlet/container write timeouts remain necessary.
+
+`ready` is queued before a connection is exposed to concurrent publishers. The
+send-timeout budget includes waiting for a sender and authentication-store I/O;
+deadline checks run again immediately before writing. The watchdog checks once per
+second, so timeout-driven closure is not an exact wall-clock interrupt.
+
+Application-initiated completion uses a separate bounded executor, keeping a stuck
+emitter write lock off the watchdog and Redis subscriber threads. It has at most
+two workers (also capped by `sender-threads`) and a queue capped by `max-connections`.
+Queued completion is skipped if a container callback or failed write has already
+marked the response unusable.
+If that queue saturates, local resources are still released and a
+`notification.stream_completion_rejected` warning is logged; the servlet async
+timeout remains responsible for completing the response.
 
 ### Delivery and resynchronization
 

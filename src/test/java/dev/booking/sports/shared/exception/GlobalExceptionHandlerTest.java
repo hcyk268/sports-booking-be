@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -196,7 +197,8 @@ class GlobalExceptionHandlerTest {
 	void handleUnexpectedException_returns500() {
 		RuntimeException ex = new RuntimeException("Something exploded");
 
-		ResponseEntity<ErrorResponse> response = handler.handleUnexpectedException(ex, request);
+		ResponseEntity<ErrorResponse> response = handler.handleUnexpectedException(ex, request,
+				new MockHttpServletResponse());
 
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
 		assertThat(response.getBody()).isNotNull();

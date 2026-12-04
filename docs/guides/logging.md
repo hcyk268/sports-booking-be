@@ -21,8 +21,14 @@ Paths are capped at 512 characters and whitespace/control characters are replace
 SSE and other asynchronous requests emit `http.request.async_started` with
 `setupMs` when initial processing returns, then `http.request.completed` when the
 async request finishes. The completion duration includes the connection lifetime.
-Escaping exceptions are logged as failures even before the container sets its error
-status. Routine health probes are excluded to keep production logs useful.
+Escaping exceptions on uncommitted responses are logged as failures even before
+the container sets its error status. Known client disconnects and container I/O
+errors on established responses (including SSE cancellation) preserve the HTTP
+status and add `clientDisconnected=true` rather than fabricating a server 500;
+other completions carry `clientDisconnected=false`. Once headers are committed,
+the completion log preserves the actual HTTP status; application error diagnostics
+are logged separately. Routine health probes are
+excluded to keep production logs useful.
 
 ## Business and worker events
 
