@@ -7,6 +7,7 @@ import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
@@ -19,9 +20,13 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.util.DisconnectedClientHelper;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +34,9 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+	private static final DisconnectedClientHelper DISCONNECTED_CLIENTS =
+			new DisconnectedClientHelper(GlobalExceptionHandler.class.getName());
 
 	@ExceptionHandler(ApiException.class)
 	public ResponseEntity<ErrorResponse> handleApiException(
@@ -264,12 +272,40 @@ public class GlobalExceptionHandler {
 		return ResponseEntity.status(errorCode.status()).body(body);
 	}
 
+	@ExceptionHandler(AsyncRequestNotUsableException.class)
+	public void handleAsyncRequestNotUsable(AsyncRequestNotUsableException exception,
+			HttpServletResponse response) {
+		// Resolving the response argument marks the request handled without writing to it.
+		DISCONNECTED_CLIENTS.checkAndLogClientDisconnectedException(exception);
+	}
+
+	@ExceptionHandler(AsyncRequestTimeoutException.class)
+	public ResponseEntity<ErrorResponse> handleAsyncRequestTimeout(
+			AsyncRequestTimeoutException exception, HttpServletRequest request,
+			HttpServletResponse response) {
+		if (response.isCommitted()) {
+			log.debug("event=http.async_timeout path={}", request.getRequestURI());
+			return null;
+		}
+		ErrorResponse body = new ErrorResponse(Instant.now(), HttpStatus.SERVICE_UNAVAILABLE.value(),
+				"ASYNC_REQUEST_TIMEOUT", "Request timed out", request.getRequestURI(), null);
+		return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+				.contentType(MediaType.APPLICATION_JSON).body(body);
+	}
+
 	@ExceptionHandler(Exception.class)
 	public ResponseEntity<ErrorResponse> handleUnexpectedException(
 			Exception exception,
-			HttpServletRequest request) {
+			HttpServletRequest request,
+			HttpServletResponse response) {
 
+		if (DISCONNECTED_CLIENTS.checkAndLogClientDisconnectedException(exception)) {
+			return null;
+		}
 		log.error("Unhandled exception", exception);
+		if (response.isCommitted()) {
+			return null;
+		}
 
 		ErrorResponse body = new ErrorResponse(
 				Instant.now(),
@@ -278,7 +314,8 @@ public class GlobalExceptionHandler {
 				"Unexpected error",
 				request.getRequestURI(),
 				null);
-		return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
+		return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+				.contentType(MediaType.APPLICATION_JSON).body(body);
 	}
 
 	private String messageOf(FieldError error) {

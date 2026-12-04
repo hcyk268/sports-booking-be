@@ -132,6 +132,7 @@ in their respective references.
 | 500 | `COURT_IMAGE_STORAGE_ERROR` | Image storage is temporarily unavailable |
 | 500 | `INTERNAL_ERROR` | Unexpected server error |
 | 502 | `SEPAY_GATEWAY_REQUEST_FAILED` | Payment gateway request failed |
+| 503 | `ASYNC_REQUEST_TIMEOUT` | Async request timed out before the response was committed; an already-started SSE stream closes without a JSON body |
 | 503 | `NOTIFICATION_STREAM_UNAVAILABLE` | SSE stream cannot be opened or sender capacity is unavailable |
 | 503 | `SEPAY_GATEWAY_NOT_CONFIGURED` | Payment gateway is not configured |
 | 503 | `SEPAY_GATEWAY_UNAVAILABLE` | Payment gateway is temporarily unavailable |
