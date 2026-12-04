@@ -16,6 +16,7 @@ import dev.booking.sports.court.api.dto.request.UpdateCourtRequest;
 import dev.booking.sports.court.api.dto.response.CourtResponse;
 import dev.booking.sports.court.api.error.CourtErrorCode;
 import dev.booking.sports.court.domain.enums.CourtStatus;
+import dev.booking.sports.court.domain.enums.SportStatus;
 import dev.booking.sports.court.domain.model.Court;
 import dev.booking.sports.court.domain.model.Sport;
 import dev.booking.sports.court.domain.repository.CourtRepository;
@@ -38,9 +39,7 @@ public class CourtService {
             UUID ownerId,
             CreateCourtRequest request) {
 
-        Sport sport = sportRepository.findById(request.sportId())
-                .orElseThrow(() ->
-                        new ApiException(CourtErrorCode.SPORT_NOT_FOUND));
+        Sport sport = assignableSport(request.sportId());
 
         Court court = new Court();
         court.setOwnerId(ownerId);
@@ -77,9 +76,8 @@ public class CourtService {
                     ConcurrencyErrorCode.OPTIMISTIC_LOCK_CONFLICT);
         }
 
-        Sport sport = sportRepository.findById(request.sportId())
-                .orElseThrow(() ->
-                        new ApiException(CourtErrorCode.SPORT_NOT_FOUND));
+        Sport sport = court.getSport().getId().equals(request.sportId())
+                ? court.getSport() : assignableSport(request.sportId());
 
         court.setSport(sport);
         court.setName(request.name().trim());
@@ -162,6 +160,15 @@ public class CourtService {
 
         court.setStatus(CourtStatus.ACTIVE);
         return CourtResponse.forOwner(courtRepository.saveAndFlush(court));
+    }
+
+    private Sport assignableSport(UUID sportId) {
+        var sport = sportRepository.findForAssignment(sportId)
+                .orElseThrow(() -> new ApiException(CourtErrorCode.SPORT_NOT_FOUND));
+        if (sport.getStatus() != SportStatus.ACTIVE) {
+            throw new ApiException(CourtErrorCode.SPORT_INACTIVE);
+        }
+        return sport;
     }
 
     private void applyAmenitiesAndRules(
