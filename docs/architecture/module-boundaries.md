@@ -30,12 +30,17 @@ Cross-module identifiers are UUID values rather than JPA entity relationships.
 | --- | --- | --- |
 | `identity :: api` | `EmailRecipientDirectory` for recipient snapshots; `StreamSessionVerifier` for stream authentication checks | `notification` |
 | `identity :: events` | Identity email intents and `IdentityOutboxMessageTypes` | `notification` |
-| `court :: api` | `CourtFacade` for ownership, publication and priced schedule quotations | `booking`, `review` |
+| `court :: api` | `CourtFacade` for ownership, publication, daily schedule snapshots (`CourtDailySchedule`) and priced schedule quotations | `booking`, `review` |
 | `booking :: api` | `BookingPaymentFacade` and immutable snapshots; `ReviewEligibility` | `payment`, `review` |
 | `booking :: events` | Held, confirmed, cancelled and expired payloads; `BookingOutboxMessageTypes` | `payment`, `notification` |
 | `payment :: events` | Payment succeeded/review-required payloads and message types | No current feature-module consumer |
 
 ### Booking and payment
+
+Booking owns the public `GET /api/v1/courts/{id}/availability` endpoint. It combines
+the court's daily schedule through `CourtFacade` with occupying booking slots in a
+read-only repeatable-read transaction. Court does not depend on booking; its
+`/schedule` endpoint remains configuration-only.
 
 Booking owns reservation state; payment owns financial state. Payment uses the booking
 facade to authorize access, lock booking before payment, and apply validated transitions

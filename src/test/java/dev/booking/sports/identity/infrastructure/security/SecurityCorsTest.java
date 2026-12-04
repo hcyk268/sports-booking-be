@@ -57,6 +57,9 @@ class SecurityCorsTest {
     static class TestController {
         @GetMapping("/api/v1/sports")
         List<String> sports() { return List.of("TENNIS"); }
+
+        @GetMapping("/api/v1/courts/{id}/availability")
+        List<String> availability() { return List.of("AVAILABLE"); }
     }
 
     @Autowired WebApplicationContext context;
@@ -142,6 +145,15 @@ class SecurityCorsTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0]").value("TENNIS"))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000"));
+    }
+
+    @Test
+    void allowsPublicAvailabilityWithoutAuthentication() throws Exception {
+        mvc.perform(get("/api/v1/courts/11111111-1111-1111-1111-111111111111/availability")
+                        .param("date", "2030-01-02"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value("AVAILABLE"));
+        verifyNoInteractions(tokenProvider, authStateStore);
     }
 
     @Test

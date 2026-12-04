@@ -23,8 +23,9 @@ New courts created by providers start in status `DRAFT`. Publishing changes stat
 2. `GET /courts` (basic search) or `GET /courts/search` (advanced search by date, time range, price range) → find active courts.
 3. `GET /courts/{id}` → view court details, amenities, rules, and image gallery.
 4. `GET /courts/{id}/schedule?date=YYYY-MM-DD` → view daily time slots, prices, and closure flags.
+5. `GET /courts/{id}/availability?date=YYYY-MM-DD` → view selectable slots including active holds, pending payments, and confirmed bookings; owned by the [booking module](booking-api.md#get-daily-court-availability).
 
-*Note: Search results and `closed: false` slots reflect schedule and closures only. Booking availability must be verified by the booking module prior to confirming a reservation.*
+*Note: Search results and `closed: false` schedule slots reflect schedule and closures only. Use `/availability` for booking occupancy; booking creation rechecks availability before reserving a slot.*
 
 ## Business rules
 
@@ -100,6 +101,7 @@ Permission column: **Public** = no bearer token; **ROLE_PROVIDER** = valid JWT w
 | GET | `/api/v1/courts/search` | Advanced search (date, time range, total price) | Public |
 | GET | `/api/v1/courts/{id}` | Get public court details | Public |
 | GET | `/api/v1/courts/{id}/schedule` | Get daily court slots, prices, and closures | Public |
+| GET | `/api/v1/courts/{id}/availability` | Get daily slots, prices, and booking availability ([Booking API](booking-api.md#get-daily-court-availability)) | Public |
 | GET | `/api/v1/courts/{courtId}/images` | List images of an active public court | Public |
 | GET | `/api/v1/courts/{courtId}/images/{imageId}/content` | View image content of an active court | Public |
 | POST | `/api/v1/courts` | Create a draft court | `ROLE_PROVIDER` |

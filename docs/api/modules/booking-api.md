@@ -1,8 +1,82 @@
 # Booking API
 
-Booking supports creating a temporary hold, reading bookings, cancellation, and completion. Shared response and error rules are documented in [API conventions](../api-conventions.md).
+Booking supports public court availability, creating a temporary hold, reading bookings, cancellation, and completion. Shared response and error rules are documented in [API conventions](../api-conventions.md).
 
-Base path: `/api/v1/bookings`.
+Base paths: `/api/v1/bookings`, `/api/v1/courts/{id}/availability`.
+
+## Get daily court availability
+
+`GET /api/v1/courts/{id}/availability?date=YYYY-MM-DD`
+
+Public; no bearer token required. Use this endpoint to display selectable court slots.
+The required `date` is a local calendar date in `app.booking.zone-id` (default
+`Asia/Ho_Chi_Minh`). Only `ACTIVE` courts are visible; missing or unpublished courts
+return `404 COURT_NOT_FOUND`. Missing date returns `400 MISSING_PARAMETER`; invalid
+UUID or date syntax returns `400 INVALID_PARAMETER`. Days off return `slots: []`.
+
+The response is `ApiResponse<CourtAvailabilityResponse>`. Its `data` contains
+`courtId`, `date`, `currency`, and chronological `slots`. Each slot includes the
+schedule fields `startTime`, `endTime`, `totalPrice`, `priceConfigured`, `closed`,
+plus `available` and `unavailableReason`:
+
+| `unavailableReason` | Meaning |
+| --- | --- |
+| `null` | Slot is available: future, open, priced, and no occupying booking overlaps it |
+| `BOOKED` | Overlaps a persisted `CONFIRMED` booking slot |
+| `PENDING_PAYMENT` | Overlaps a persisted `PENDING_PAYMENT` booking slot |
+| `HELD` | Overlaps a persisted `HELD` booking slot |
+| `PAST` | Slot start is at or before the current server time |
+| `CLOSED` | Slot overlaps a temporary court closure |
+| `PRICE_NOT_CONFIGURED` | Slot is not fully covered by configured price rules |
+
+`available` is true exactly when `unavailableReason` is null. Occupancy reasons take
+precedence over other restrictions; when changed operating hours cause one generated
+slot to overlap multiple reservations, priority is `BOOKED`, `PENDING_PAYMENT`, then
+`HELD`. Without occupancy, priority is `PAST`, `CLOSED`, then `PRICE_NOT_CONFIGURED`.
+The separate `closed` and `priceConfigured` flags always describe the court schedule.
+
+Any partial overlap blocks the entire generated slot. Intervals are half-open
+`[start, end)`, so adjacent bookings do not block one another. `CANCELLED`, `EXPIRED`,
+and `COMPLETED` slots do not occupy the court; elapsed slots still cannot be selected.
+A hold remains unavailable until its persisted status is released by cancellation
+or the expiry worker, even after `holdExpiresAt`. This also respects the settlement
+grace for pending payments and matches the booking creation conflict check.
+
+Example `data`:
+
+```json
+{
+  "courtId": "11111111-1111-1111-1111-111111111111",
+  "date": "2030-01-02",
+  "currency": "VND",
+  "slots": [
+    {
+      "startTime": "08:00:00",
+      "endTime": "09:00:00",
+      "totalPrice": 200000,
+      "priceConfigured": true,
+      "closed": false,
+      "available": false,
+      "unavailableReason": "HELD"
+    },
+    {
+      "startTime": "09:00:00",
+      "endTime": "10:00:00",
+      "totalPrice": 200000,
+      "priceConfigured": true,
+      "closed": false,
+      "available": true,
+      "unavailableReason": null
+    }
+  ]
+}
+```
+
+No booking IDs, customer IDs, or payment details are exposed. Availability is a
+snapshot; `POST /api/v1/bookings` rechecks availability and may return
+`409 BOOKING_SLOT_UNAVAILABLE` after another customer reserves the slot.
+`GET /api/v1/courts/{id}/schedule` continues to describe operating hours, prices,
+and closures without checking booking occupancy.
 
 ## Create a booking hold
 

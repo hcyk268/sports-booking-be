@@ -18,7 +18,7 @@ routes are currently placeholders; their presence in Swagger does not mean they 
 | --- | --- |
 | [Identity](modules/identity-api.md) | Registration, verification, JWT sessions, profiles, users, roles, and permissions |
 | [Court](modules/court-api.md) | Sports, public discovery, provider court management, schedules, pricing, closures, and galleries |
-| [Booking](modules/booking-api.md) | Holds, role-scoped queries, cancellation, expiry, and completion |
+| [Booking](modules/booking-api.md) | Public court availability, holds, role-scoped queries, cancellation, expiry, and completion |
 | [Payment](modules/payment-api.md) | Checkout creation/resume, scoped reads, authenticated IPN inbox, settlement, and pending-payment cancellation |
 | [Notification](modules/notification-api.md) | Personal inbox, unread/read state, SSE hints, and asynchronous booking emails |
 | [Review](modules/review-api.md) | Completed-booking reviews, public ratings, provider replies, and admin visibility moderation |

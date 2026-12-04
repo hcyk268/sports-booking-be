@@ -84,6 +84,27 @@ class CourtFacadeAdapterTest {
     }
 
     @Test
+    void exposesDailyScheduleWithoutLeakingHttpTypes() {
+        UUID courtId = UUID.randomUUID();
+        LocalDate date = LocalDate.of(2030, 1, 2);
+        when(scheduleService.getSchedule(courtId, date)).thenReturn(
+                new CourtScheduleResponse(courtId, date, "VND", List.of(
+                        new CourtScheduleResponse.Slot(LocalTime.of(8, 0), LocalTime.of(9, 0),
+                                null, false, true))));
+
+        var schedule = courtFacade.getDailySchedule(courtId, date);
+
+        assertThat(schedule.courtId()).isEqualTo(courtId);
+        assertThat(schedule.date()).isEqualTo(date);
+        assertThat(schedule.currency()).isEqualTo("VND");
+        assertThat(schedule.slots().getFirst().startTime()).isEqualTo(LocalTime.of(8, 0));
+        assertThat(schedule.slots().getFirst().endTime()).isEqualTo(LocalTime.of(9, 0));
+        assertThat(schedule.slots().getFirst().priceConfigured()).isFalse();
+        assertThat(schedule.slots().getFirst().totalPrice()).isNull();
+        assertThat(schedule.slots().getFirst().closed()).isTrue();
+    }
+
+    @Test
     void quotesOnlyExactOpenPricedSlotsAndLoadsScheduleOncePerDate() {
         UUID courtId = UUID.randomUUID();
         LocalDate date = LocalDate.of(2026, 10, 26);
