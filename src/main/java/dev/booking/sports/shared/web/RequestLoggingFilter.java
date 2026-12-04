@@ -10,6 +10,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.DisconnectedClientHelper;
 
 import jakarta.servlet.AsyncEvent;
 import jakarta.servlet.AsyncListener;
@@ -46,7 +47,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         try {
             chain.doFilter(request, response);
         } catch (IOException | ServletException | RuntimeException | Error failure) {
-            entry.failed = true;
+            entry.recordFailure(failure);
             throw failure;
         } finally {
             try {
@@ -87,6 +88,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         private final long startedAt = System.nanoTime();
         private final AtomicBoolean completed = new AtomicBoolean();
         private volatile boolean failed;
+        private volatile boolean clientDisconnected;
 
         private RequestLog(HttpServletRequest request, HttpServletResponse response, String requestId) {
             this.response = response;
@@ -107,9 +109,9 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
             String previousId = MDC.get(MDC_KEY);
             MDC.put(MDC_KEY, requestId);
             try {
-                int status = failed && response.getStatus() < 400 ? 500 : response.getStatus();
-                log.info("event=http.request.completed method={} path={} status={} durationMs={}",
-                        method, path, status, elapsedMs());
+                int status = failed && !response.isCommitted() && response.getStatus() < 400 ? 500 : response.getStatus();
+                log.info("event=http.request.completed method={} path={} status={} durationMs={} clientDisconnected={}",
+                        method, path, status, elapsedMs(), clientDisconnected);
             } finally {
                 restoreRequestId(previousId);
             }
@@ -117,7 +119,17 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
 
         @Override public void onComplete(AsyncEvent event) { complete(); }
         @Override public void onTimeout(AsyncEvent event) { /* Log final status on completion. */ }
-        @Override public void onError(AsyncEvent event) { failed = true; }
+        private void recordFailure(Throwable failure) {
+            if (DisconnectedClientHelper.isClientDisconnectedException(failure)) clientDisconnected = true;
+            else failed = true;
+        }
+
+        @Override public void onError(AsyncEvent event) {
+            // Container-reported I/O failure on an established response is a transport abort.
+            // OS-specific socket messages are not all recognized by DisconnectedClientHelper.
+            if (response.isCommitted() && event.getThrowable() instanceof IOException) clientDisconnected = true;
+            else recordFailure(event.getThrowable());
+        }
         @Override public void onStartAsync(AsyncEvent event) { event.getAsyncContext().addListener(this); }
     }
 }
