@@ -1,5 +1,6 @@
 package dev.booking.sports.court.api.controller;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -50,6 +51,12 @@ public class CourtController {
                 courtService.searchPublicCourts(
                         keyword, city, sportId, page, size),
                 servletRequest.getRequestURI());
+    }
+
+    @GetMapping("/cities")
+    @Operation(summary = "List cities with public courts")
+    public ApiResponse<List<String>> listCities(HttpServletRequest request) {
+        return ApiResponse.success(courtService.listPublicCities(), request.getRequestURI());
     }
 
     @GetMapping("/{id}")

@@ -126,6 +126,7 @@ public class SecurityConfig {
                                 "/api/v1/sports/{id}/image/{imageId}",
                                 "/api/v1/courts",
                                 "/api/v1/courts/search",
+                                "/api/v1/courts/cities",
                                 "/api/v1/recommendations/courts",
                                 "/api/v1/courts/{id}",
                                 "/api/v1/courts/{id}/schedule",

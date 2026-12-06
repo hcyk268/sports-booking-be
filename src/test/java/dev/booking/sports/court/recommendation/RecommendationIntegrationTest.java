@@ -50,6 +50,34 @@ class RecommendationIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void publicSearchAndRecommendationsUseTheSameCityAliases() throws Exception {
+        var owner = createUser();
+        var marker = UUID.randomUUID().toString().substring(0, 8);
+        var courtId = court(owner, "TP. Hồ Chí Minh", BADMINTON, "Sân Đỏ " + marker, "ACTIVE");
+        court(owner, "Quận nháp " + marker, BADMINTON, "Sân Đỏ " + marker, "DRAFT");
+        var mvc = webAppContextSetup(web).apply(springSecurity()).build();
+        mvc.perform(get("/api/v1/courts").param("keyword", "SAN   DO " + marker)
+                        .param("city", "Sài Gòn").param("sportId", BADMINTON.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pagination.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].id").value(courtId.toString()));
+        mvc.perform(get("/api/v1/courts/search").param("keyword", "Sa\u0302n Đỏ " + marker)
+                        .param("city", "HCM"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].court.id").value(courtId.toString()));
+        mvc.perform(get("/api/v1/courts").param("keyword", "%").param("city", "HCM"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get("/api/v1/courts/cities"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", org.hamcrest.Matchers.hasItem("Hồ Chí Minh")))
+                .andExpect(jsonPath("$.data", org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.hasItem("Quận nháp " + marker))));
+        var context = new RecommendationContext("TP.HCM", BADMINTON, null, null, null, null);
+        assertThat(service.recommend(null, context)).anyMatch(item -> item.court().id().equals(courtId));
+    }
+
+    @Test
     void ranksHistoryPerCustomerAndRespectsLiveAvailability() {
         var customer = createUser();
         var newcomer = createUser();

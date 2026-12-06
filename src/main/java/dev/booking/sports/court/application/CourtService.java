@@ -129,6 +129,11 @@ public class CourtService {
     }
 
     @Transactional(readOnly = true)
+    public List<String> listPublicCities() {
+        return courtRepository.findPublicCities();
+    }
+
+    @Transactional(readOnly = true)
     public CourtResponse getPublicCourt(UUID courtId) {
         Court court = courtRepository
                 .findByIdAndStatus(courtId, CourtStatus.ACTIVE)
