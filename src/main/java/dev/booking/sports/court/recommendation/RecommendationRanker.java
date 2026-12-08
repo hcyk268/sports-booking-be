@@ -1,7 +1,6 @@
 package dev.booking.sports.court.recommendation;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -20,7 +19,7 @@ public class RecommendationRanker {
                 from courts
                 where status = 'ACTIVE'
                   and (cast(:sportId as uuid) is null or sport_id = cast(:sportId as uuid))
-                  and (:city = '' or lower(city) = :city)
+                  and (:city = '' or court_city_key(city) = court_city_key(:city))
             )
             """;
 
@@ -45,14 +44,14 @@ public class RecommendationRanker {
 
     private static final String PERSONAL_SIGNALS = """
             , signals as (
-                select visited.sport_id, lower(visited.city) as city,
+                select visited.sport_id, court_city_key(visited.city) as city,
                        cast(:viewWeight as integer) as weight, null::numeric as hourly_price
                 from court_recommendation_views v
                 join courts visited on visited.id = v.court_id
                 where :useViews and v.customer_id = :customer and
                       v.viewed_at >= current_timestamp - interval '90 days'
                 union all
-                select booked.sport_id, lower(booked.city), 4,
+                select booked.sport_id, court_city_key(booked.city), 4,
                        s.price_amount * 3600 / extract(epoch from s.end_at - s.start_at)
                 from bookings b join booking_slots s on s.booking_id = b.id
                 join courts booked on booked.id = s.court_id
@@ -78,7 +77,7 @@ public class RecommendationRanker {
                 select c.id, (coalesce(sp.weight, 0) + coalesce(cp.weight, 0) > 0) as personalized
                 from candidates c
                 left join sports_profile sp on sp.sport_id = c.sport_id
-                left join city_profile cp on cp.city = lower(c.city)
+                left join city_profile cp on cp.city = court_city_key(c.city)
                 cross join budget_profile bp
                 left join lateral (
                     select avg(price_per_hour) as price from court_price_rules where court_id = c.id
@@ -106,6 +105,6 @@ public class RecommendationRanker {
     private JdbcClient.StatementSpec params(String sql, RecommendationContext context) {
         return jdbc.sql(sql)
                 .param("sportId", context.sportId())
-                .param("city", context.city() == null ? "" : context.city().trim().toLowerCase(Locale.ROOT));
+                .param("city", context.city() == null ? "" : context.city().trim());
     }
 }

@@ -49,6 +49,21 @@ public interface CourtRepository
     @Query("select court.id from Court court where court.ownerId = :ownerId")
     List<UUID> findIdsByOwnerId(@Param("ownerId") UUID ownerId);
 
+    boolean existsBySport_Id(UUID sportId);
+
+    @Query(value = """
+            select case court_city_key(city)
+                when 'ha noi' then 'Hà Nội'
+                when 'ho chi minh' then 'Hồ Chí Minh'
+                else min(btrim(city))
+            end as label
+            from courts
+            where status = 'ACTIVE' and court_city_key(city) <> ''
+            group by court_city_key(city)
+            order by label
+            """, nativeQuery = true)
+    List<String> findPublicCities();
+
     long countByOwnerIdAndIdIn(
             UUID ownerId,
             Collection<UUID> courtIds);

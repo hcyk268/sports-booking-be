@@ -2,7 +2,12 @@ package dev.booking.sports.court.domain.model;
 
 import dev.booking.sports.shared.persistence.BaseEntity;
 import jakarta.persistence.Column;
+import java.util.UUID;
+
+import dev.booking.sports.court.domain.enums.SportStatus;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -23,4 +28,11 @@ public class Sport extends BaseEntity {
 
     @Column(length = 255)
     private String description;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 8)
+    private SportStatus status = SportStatus.ACTIVE;
+
+    @Column(name = "image_upload_id")
+    private UUID imageUploadId;
 }

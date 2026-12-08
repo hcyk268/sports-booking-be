@@ -149,4 +149,107 @@ class UploadWorkflowIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isConflict());
         assertThat(images.countByCourt_Id(courtId)).isZero();
     }
+
+    @Test
+    void adminManagesSportImagesUsingVerifiedUploads() throws Exception {
+        var admin = authentication(auth(owner, "ADMIN"));
+        var provider = authentication(auth(owner, "PROVIDER"));
+        String sport = createSport("PICKLEBALL_IMAGE");
+        String initiation = "{\"purpose\":\"SPORT_IMAGE\",\"resourceId\":\"" + sport
+                + "\",\"fileName\":\"sport.png\",\"contentType\":\"image/png\",\"sizeBytes\":" + png.length + "}";
+        mvc.perform(post("/api/v1/uploads").with(provider).contentType(MediaType.APPLICATION_JSON).content(initiation))
+                .andExpect(status().isForbidden());
+        UUID first = uploadSportImage(initiation);
+        var publicPath = "/api/v1/sports/" + sport;
+        var adminPath = "/api/v1/admin/sports/" + sport + "/image/";
+        mvc.perform(patch(publicPath).with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"uploadId\":\"" + first + "\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.imageUrl").value(adminPath + first));
+        mvc.perform(get(publicPath + "/image/" + first)).andExpect(status().isFound());
+        UUID second = uploadSportImage(initiation);
+        mvc.perform(patch(publicPath).with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"uploadId\":\"" + second + "\",\"status\":\"INACTIVE\"}"))
+                .andExpect(status().isOk());
+        assertThat(assets.findById(first).orElseThrow().getStatus()).isEqualTo(UploadAsset.Status.DELETE_PENDING);
+        mvc.perform(get(publicPath + "/image/" + second)).andExpect(status().isNotFound());
+        mvc.perform(get(adminPath + second).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.url").value("https://test.r2.cloudflarestorage.com/sport-read"));
+        mvc.perform(patch(publicPath).with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"removeImage\":true}")).andExpect(status().isOk());
+        assertThat(assets.findById(second).orElseThrow().getStatus()).isEqualTo(UploadAsset.Status.DELETE_PENDING);
+        mvc.perform(delete(publicPath).with(admin)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void inactiveSportPreservesExistingCourtsAndRejectsNewAssignments() throws Exception {
+        var admin = authentication(auth(owner, "ADMIN"));
+        var provider = authentication(auth(owner, "PROVIDER"));
+        String sport = createSport("PICKLEBALL");
+        String sportPath = "/api/v1/sports/" + sport;
+        mvc.perform(get(sportPath)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/admin/sports").param("keyword", "pickle"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/admin/sports").with(provider)).andExpect(status().isForbidden());
+        var courtFields = "\"sportId\":\"" + sport + "\",\"name\":\"Pickleball test court\","
+                + "\"address\":\"Test address\",\"city\":\"Test city\"";
+        var created = mvc.perform(post("/api/v1/courts").with(provider)
+                .contentType(MediaType.APPLICATION_JSON).content("{" + courtFields + "}"))
+                .andExpect(status().isCreated()).andReturn();
+        String newCourt = com.jayway.jsonpath.JsonPath.read(created.getResponse().getContentAsString(), "$.data.id");
+        mvc.perform(post("/api/v1/courts/" + newCourt + "/publish").with(provider))
+                .andExpect(status().isOk());
+        mvc.perform(patch(sportPath).with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"INACTIVE\"}")).andExpect(status().isOk());
+        mvc.perform(get(sportPath)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/admin/sports").with(admin).param("keyword", "pickle").param("status", "INACTIVE"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].id").value(sport));
+        mvc.perform(get("/api/v1/courts").param("sportId", sport))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].id").value(newCourt));
+        mvc.perform(get("/api/v1/recommendations/courts").param("sportId", sport))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].court.id").value(newCourt));
+        var persisted = courts.findById(UUID.fromString(newCourt)).orElseThrow();
+        mvc.perform(put("/api/v1/courts/" + newCourt).with(provider).contentType(MediaType.APPLICATION_JSON)
+                .content("{" + courtFields + ",\"version\":" + persisted.getVersion() + "}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/v1/courts").with(provider).contentType(MediaType.APPLICATION_JSON)
+                .content("{" + courtFields + "}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SPORT_INACTIVE"));
+        mvc.perform(delete(sportPath).with(admin))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SPORT_IN_USE"));
+    }
+
+    @Test
+    void creationRejectsDuplicateNormalizedSportCodes() throws Exception {
+        createSport("PICKLEBALL_DUPLICATE");
+        mvc.perform(post("/api/v1/sports").with(authentication(auth(owner, "ADMIN")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\":\"pickleball_duplicate\",\"name\":\"Duplicate\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SPORT_CODE_EXISTS"));
+    }
+
+    private String createSport(String code) throws Exception {
+        var result = mvc.perform(post("/api/v1/sports").with(authentication(auth(owner, "ADMIN")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\":\"" + code + "\",\"name\":\"Pickleball\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        return com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.data.id");
+    }
+
+    private UUID uploadSportImage(String body) throws Exception {
+        var admin = authentication(auth(owner, "ADMIN"));
+        var result = mvc.perform(post("/api/v1/uploads").with(admin)
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn();
+        UUID id = UUID.fromString(com.jayway.jsonpath.JsonPath.read(
+                result.getResponse().getContentAsString(), "$.data.uploadId"));
+        var asset = assets.findById(id).orElseThrow();
+        when(storage.head(asset.getStagingKey())).thenReturn(new ObjectStorage.Metadata(
+                png.length, "image/png", "etag", Map.of("upload-id", id.toString())));
+        when(storage.readForValidation(asset.getStagingKey(), "etag", png.length)).thenReturn(png);
+        when(storage.presignGet(anyString(), any())).thenReturn(
+                URI.create("https://test.r2.cloudflarestorage.com/sport-read"));
+        mvc.perform(post("/api/v1/uploads/" + id + "/complete").with(admin))
+                .andExpect(status().isOk());
+        return id;
+    }
 }
