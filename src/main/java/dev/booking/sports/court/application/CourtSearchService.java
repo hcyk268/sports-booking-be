@@ -38,11 +38,11 @@ public class CourtSearchService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<CourtSearchResultResponse> search(
-            String keyword, String city, UUID sportId,
+            String keyword, String city, UUID sportId, String sportCode,
             LocalDate date, LocalTime startTime, LocalTime endTime,
             BigDecimal minPrice, BigDecimal maxPrice, int page, int size) {
         validate(date, startTime, endTime, minPrice, maxPrice, page, size);
-        var specification = CourtSpecifications.publicCourts(keyword, city, sportId);
+        var specification = CourtSpecifications.publicCourts(keyword, city, sportId, sportCode);
         Sort order = Sort.by("name", "id");
 
         if (date == null) {

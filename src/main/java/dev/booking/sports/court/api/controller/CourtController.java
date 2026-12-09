@@ -43,13 +43,14 @@ public class CourtController {
             @RequestParam(name = "keyword", required = false) String keyword,
             @RequestParam(name = "city", required = false) String city,
             @RequestParam(name = "sportId", required = false) UUID sportId,
+            @RequestParam(name = "sportCode", required = false) String sportCode,
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "20") int size,
             HttpServletRequest servletRequest) {
 
         return ApiResponse.success(
                 courtService.searchPublicCourts(
-                        keyword, city, sportId, page, size),
+                        keyword, city, sportId, sportCode, page, size),
                 servletRequest.getRequestURI());
     }
 

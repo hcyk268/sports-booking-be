@@ -33,6 +33,7 @@ public class CourtSearchController {
             @RequestParam(name = "keyword", required = false) String keyword,
             @RequestParam(name = "city", required = false) String city,
             @RequestParam(name = "sportId", required = false) UUID sportId,
+            @RequestParam(name = "sportCode", required = false) String sportCode,
             @RequestParam(name = "date", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(name = "startTime", required = false)
@@ -45,7 +46,7 @@ public class CourtSearchController {
             @RequestParam(name = "size", defaultValue = "20") int size,
             HttpServletRequest request) {
         return ApiResponse.success(
-                service.search(keyword, city, sportId, date, startTime, endTime,
+                service.search(keyword, city, sportId, sportCode, date, startTime, endTime,
                         minPrice, maxPrice, page, size),
                 request.getRequestURI());
     }

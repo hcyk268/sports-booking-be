@@ -208,9 +208,21 @@ class UploadWorkflowIntegrationTest extends BaseIntegrationTest {
         mvc.perform(get("/api/v1/recommendations/courts").param("sportId", sport))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].court.id").value(newCourt));
         var persisted = courts.findById(UUID.fromString(newCourt)).orElseThrow();
-        mvc.perform(put("/api/v1/courts/" + newCourt).with(provider).contentType(MediaType.APPLICATION_JSON)
-                .content("{" + courtFields + ",\"version\":" + persisted.getVersion() + "}"))
-                .andExpect(status().isOk());
+        var updatePath = "/api/v1/courts/" + newCourt;
+        var updateFields = "{" + courtFields + ",\"version\":" + persisted.getVersion();
+        mvc.perform(put(updatePath).with(provider).contentType(MediaType.APPLICATION_JSON)
+                .content(updateFields + ",\"location\":{\"latitude\":95,\"longitude\":106.7}}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(updatePath).with(provider).contentType(MediaType.APPLICATION_JSON)
+                .content(updateFields + ",\"location\":{\"latitude\":10.8,\"longitude\":106.7}}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.location.latitude").value(10.8));
+        mvc.perform(get(updatePath)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.location.longitude").value(106.7));
+        var latest = courts.findById(UUID.fromString(newCourt)).orElseThrow();
+        mvc.perform(put(updatePath).with(provider).contentType(MediaType.APPLICATION_JSON)
+                .content("{" + courtFields + ",\"version\":" + latest.getVersion()
+                        + ",\"location\":{\"latitude\":null,\"longitude\":null}}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.location").isEmpty());
         mvc.perform(post("/api/v1/courts").with(provider).contentType(MediaType.APPLICATION_JSON)
                 .content("{" + courtFields + "}"))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SPORT_INACTIVE"));

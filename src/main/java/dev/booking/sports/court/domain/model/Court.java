@@ -41,6 +41,9 @@ public class Court extends BaseEntity {
     @Column(length = 100)
     private String ward;
 
+    private Double latitude;
+    private Double longitude;
+
     @Column(columnDefinition = "TEXT")
     private String description;
 
