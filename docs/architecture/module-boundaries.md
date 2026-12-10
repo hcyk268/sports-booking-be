@@ -32,8 +32,8 @@ Cross-module identifiers are UUID values rather than JPA entity relationships.
 | `identity :: api` | `EmailRecipientDirectory`, `StreamSessionVerifier`, `CurrentActorProvider` and immutable `CurrentActor` | `notification`, `ai` |
 | `identity :: events` | Identity email intents and `IdentityOutboxMessageTypes` | `notification` |
 | `court :: api` | `CourtFacade` for schedules/ownership; `CourtDiscoveryFacade` for public search/options/details | `booking`, `review`, `ai` |
-| `booking :: api` | `BookingPaymentFacade`, `ReviewEligibility`, `BookingCustomerFacade` for availability and customer-owned reads | `payment`, `review`, `ai` |
-| `payment :: api` | `PaymentCustomerFacade` for customer-owned payment summaries and checkout availability | `ai` |
+| `booking :: api` | `BookingPaymentFacade`, `ReviewEligibility`, `BookingCustomerFacade`, read-only `BookingActionFacade` quotations | `payment`, `review`, `ai` |
+| `payment :: api` | `PaymentCustomerFacade` and read-only `PaymentActionFacade` checkout quotations | `ai` |
 | `booking :: events` | Held, confirmed, cancelled and expired payloads; `BookingOutboxMessageTypes` | `payment`, `notification` |
 | `payment :: events` | Payment succeeded/review-required payloads and message types | No current feature-module consumer |
 | `ai :: api` | `AiAssistant` for single-turn assistance with server-owned instructions | No current feature-module consumer |
@@ -62,11 +62,13 @@ fresh system/user message pair and a per-request tool selection. Identity provid
 the verified actor from the security context. AI passes that immutable snapshot to
 private tools via non-model `ToolContext`; model arguments cannot choose the actor.
 Public requests get four court/availability tools. Verified customers get three
-additional own-booking/payment tools. ADMIN/PROVIDER privileges are never forwarded
+additional own-booking/payment tools and three preparation tools. ADMIN/PROVIDER privileges are never forwarded
 to these customer facades. Read DTOs omit customer/owner identities, raw receipts,
 gateway payloads and admin notes. All business reads go through the owning module's
 named interfaces. The prompt, bindings and LLM configuration are internal to AI;
-no reservation, payment mutation or cancellation tools are registered.
+no reservation, payment mutation or cancellation tools are registered. Preparation
+only stores proposal payloads and expiry in `ai_action_proposals`; confirmation and
+execution are deferred.
 See the [AI guide](../guides/llm.md) for prompt policy and configuration.
 
 ### Notifications and email

@@ -7,7 +7,7 @@ import dev.booking.sports.shared.exception.ApiException;
 public record AiToolResult<T>(boolean success, String code, String message, T data) {
     static <T> AiToolResult<T> execute(Supplier<T> operation) {
         try {
-            return new AiToolResult<>(true, "SUCCESS", "Query completed", operation.get());
+            return new AiToolResult<>(true, "SUCCESS", "Request completed", operation.get());
         }
         catch (ApiException exception) {
             var code = exception.getErrorCode();

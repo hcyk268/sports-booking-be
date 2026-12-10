@@ -8,7 +8,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.openai.OpenAiChatModel;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 
 import com.openai.client.OpenAIClient;
 
@@ -20,6 +23,7 @@ import dev.booking.sports.shared.exception.ApiException;
 
 class LlmConfigurationTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(ValidationAutoConfiguration.class))
             .withUserConfiguration(LlmConfiguration.class);
 
     @Test
@@ -28,6 +32,9 @@ class LlmConfigurationTest {
             assertThat(context).hasNotFailed().hasSingleBean(LlmClient.class)
                     .doesNotHaveBean(OpenAIClient.class).doesNotHaveBean(ChatClient.class);
             assertThatThrownBy(() -> context.getBean(LlmClient.class).chat("Hello"))
+                    .isInstanceOfSatisfying(ApiException.class,
+                            error -> assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_UNAVAILABLE));
+            assertThatThrownBy(() -> context.getBean(LlmClient.class).callStructured(new Prompt("Hello"), String.class))
                     .isInstanceOfSatisfying(ApiException.class,
                             error -> assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_UNAVAILABLE));
         });

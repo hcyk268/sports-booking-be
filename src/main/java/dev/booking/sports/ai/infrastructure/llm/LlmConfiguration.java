@@ -4,6 +4,7 @@ import com.openai.client.OpenAIClient;
 import com.openai.client.OpenAIClientImpl;
 import com.openai.core.ClientOptions;
 import io.micrometer.observation.ObservationRegistry;
+import jakarta.validation.Validator;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
@@ -24,8 +25,8 @@ import org.springframework.context.annotation.Configuration;
 public class LlmConfiguration {
 
     @Bean
-    LlmClient llmClient(@Qualifier("llmChatClient") ObjectProvider<ChatClient> chatClients) {
-        return new LlmClient(chatClients);
+    LlmClient llmClient(@Qualifier("llmChatClient") ObjectProvider<ChatClient> chatClients, Validator validator) {
+        return new LlmClient(chatClients, validator);
     }
 
     @Configuration(proxyBeanMethods = false)

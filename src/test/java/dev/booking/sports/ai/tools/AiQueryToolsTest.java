@@ -20,6 +20,7 @@ import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.support.ToolCallbacks;
 
 import dev.booking.sports.booking.publicapi.BookingCustomerFacade;
+import dev.booking.sports.ai.application.actions.AiActionPreparationService;
 import dev.booking.sports.court.publicapi.CourtDiscoveryFacade;
 import dev.booking.sports.identity.publicapi.CurrentActor;
 import dev.booking.sports.identity.publicapi.CurrentActorProvider;
@@ -114,16 +115,19 @@ class AiQueryToolsTest {
     }
 
     @Test
-    void registryExposesFourOrSevenToolsAndDoesNotPutActorInSchema() {
+    void registryExposesFourOrTenToolsAndDoesNotPutActorInSchema() {
         var actors = mock(CurrentActorProvider.class);
-        var registry = new AiToolRegistry(courts, bookings, payments, actors);
+        var registry = new AiToolRegistry(courts, bookings, payments, actors, mock(AiActionPreparationService.class));
         when(actors.currentActor()).thenReturn(Optional.empty());
         assertThat(registry.forCurrentActor().callbacks()).extracting(tool -> tool.getToolDefinition().name())
                 .containsExactlyInAnyOrder("getSearchOptions", "searchCourts", "getCourtDetails", "getCourtAvailability");
         var actor = new CurrentActor(UUID.randomUUID(), Set.of("ROLE_CUSTOMER"));
         when(actors.currentActor()).thenReturn(Optional.of(actor));
         var first = registry.forCurrentActor();
-        assertThat(first.callbacks()).hasSize(7);
+        assertThat(first.callbacks()).hasSize(10);
+        assertThat(first.callbacks()).extracting(tool -> tool.getToolDefinition().name())
+                .contains("prepareBooking", "prepareBookingCancellation", "preparePaymentCheckout")
+                .doesNotContain("confirm", "execute", "reject", "checkout");
         for (var callback : first.callbacks()) {
             assertThat(callback.getToolDefinition().inputSchema())
                     .doesNotContain("customerId", "userId", "verifiedActor", "authorities", "toolContext");

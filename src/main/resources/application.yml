@@ -49,6 +49,8 @@ management:
 app:
   ai:
     zone-id: ${AI_ZONE_ID:Asia/Ho_Chi_Minh}
+    actions:
+      ttl: ${AI_ACTION_TTL:5m}
 
   llm:
     enabled: ${LLM_ENABLED:false}

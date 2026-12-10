@@ -8,6 +8,7 @@ import java.util.Map;
 import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
+import dev.booking.sports.ai.application.actions.AiActionPreparationService;
 
 import dev.booking.sports.booking.publicapi.BookingCustomerFacade;
 import dev.booking.sports.court.publicapi.CourtDiscoveryFacade;
@@ -18,12 +19,14 @@ import dev.booking.sports.payment.publicapi.PaymentCustomerFacade;
 public class AiToolRegistry {
     private final CourtQueryTools publicTools;
     private final CustomerQueryTools customerTools;
+    private final CustomerActionTools actionTools;
     private final CurrentActorProvider actors;
 
     public AiToolRegistry(CourtDiscoveryFacade courts, BookingCustomerFacade bookings,
-            PaymentCustomerFacade payments, CurrentActorProvider actors) {
+            PaymentCustomerFacade payments, CurrentActorProvider actors, AiActionPreparationService preparation) {
         publicTools = new CourtQueryTools(courts, bookings);
         customerTools = new CustomerQueryTools(bookings, payments);
+        actionTools = new CustomerActionTools(preparation);
         this.actors = actors;
     }
 
@@ -32,6 +35,7 @@ public class AiToolRegistry {
         var actor = actors.currentActor().filter(value -> value.isCustomer());
         if (actor.isEmpty()) return new Selection(callbacks, Map.of());
         callbacks.addAll(Arrays.asList(ToolCallbacks.from(customerTools)));
+        callbacks.addAll(Arrays.asList(ToolCallbacks.from(actionTools)));
         return new Selection(callbacks, Map.of(CustomerQueryTools.ACTOR_CONTEXT_KEY, actor.get()));
     }
 

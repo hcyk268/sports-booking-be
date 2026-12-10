@@ -7,12 +7,17 @@ import java.time.ZoneId;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.core.io.ClassPathResource;
 
 import dev.booking.sports.ai.application.AiSystemPrompt;
 
 @Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(AiActionProperties.class)
 public class AiConfiguration {
+
+    @Bean("aiActionClock")
+    Clock aiActionClock() { return Clock.systemUTC(); }
 
     @Bean
     AiSystemPrompt aiSystemPrompt(@Value("${app.ai.zone-id:Asia/Ho_Chi_Minh}") String zoneId)

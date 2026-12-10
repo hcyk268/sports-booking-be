@@ -6,7 +6,7 @@ OpenAI or a compatible provider. Its public Java contract is
 `dev.booking.sports.ai.publicapi.AiAssistant`; model configuration and the low-level
 `LlmClient` are internal to `ai.infrastructure.llm`.
 
-This is a stateless Java API with seven read-only business tools and a bounded
+This is a stateless Java API with seven query tools, three preparation tools and a bounded
 model/tool loop within each call. HTTP chat endpoints, persistent conversation
 storage, RAG and booking mutations are not implemented by this module yet.
 The selected model must support OpenAI-style function calling to use these tools.
@@ -57,7 +57,7 @@ A consuming feature module must declare `ai :: api` in its `allowedDependencies`
 Do not import the AI infrastructure or replace the system prompt from another
 module. The public API accepts a user message, rather than caller-supplied roles.
 The current verified Spring Security actor determines the tool set: four public
-tools for guests and three additional own-booking/payment tools for customers.
+tools for guests and six additional query/preparation tools for customers.
 Identity stays in server-side `ToolContext` and is never a model-selected argument.
 
 ## System prompt
@@ -97,6 +97,64 @@ do not share mutable prompt builders or store user messages on singleton service
 Neither `AiAssistant` nor the underlying client remembers previous requests.
 Conversation ownership, history and workflow/action state must be implemented
 explicitly before supporting multi-turn interactions.
+
+## Structured output contracts
+
+Inside the AI module, use `LlmClient.callStructured(prompt, OutputDto.class)` or
+`callStructured(prompt, List.of(), Map.of(), new ParameterizedTypeReference<Envelope<OutputDto>>() {})`
+for generic DTOs. The overloads accepting tool callbacks and `ToolContext` values
+use the same bounded tool loop as plain chat.
+
+The implementation delegates to Spring AI's
+`.call().entity(outputType, spec -> spec.useProviderStructuredOutput())` API.
+Spring AI sends the DTO's JSON Schema through OpenAI's `response_format` with type
+`json_schema` and uses its built-in converter to parse the response into the DTO.
+No schema instructions are appended to the system prompt. There is no custom
+converter, JSON parser or local JSON Schema validation. The application only adds
+Jakarta Validation and response/error handling. The original prompt and singleton
+client are not changed, and ordinary `chat`/`call` requests do not acquire this
+response format.
+
+The selected provider/model must support native JSON Schema output, including its
+use with tools when callbacks are supplied. A provider rejection becomes
+`LLM_UPSTREAM_ERROR`; there is no automatic fallback that inserts the schema into
+the prompt.
+
+Rules enforced by the backend:
+
+- JSON Schema enforcement is delegated to the native provider, and parsing uses
+  Spring AI's built-in behavior without application-specific JSON restrictions.
+- Jakarta Validation constraints such as `@NotBlank`, `@NotNull`, `@Size` and
+  container-element constraints are checked after parsing. Use `@Valid` to cascade
+  into nested DTOs, including generic data fields.
+- The final provider response must contain one completed generation with finish
+  reason `stop`, not a remaining tool call, truncation or content filtering.
+- JSON parsing errors, null results, DTO constraint violations and incomplete or
+  refused responses become `LLM_INVALID_STRUCTURED_OUTPUT` (502), without raw model
+  text, parser details or an exception cause. There is no automatic repair retry
+  that could re-execute preparation tools.
+
+Example contract for a summarization task (the DTO is defined by its caller):
+
+```java
+record ContextSummary(
+        @NotBlank String goal,
+        @NotNull List<@NotBlank String> decisions,
+        @NotNull List<@NotBlank String> openQuestions) {}
+
+ContextSummary summary = llmClient.callStructured(
+        new Prompt(List.of(systemInstructions, historyToSummarize)), ContextSummary.class);
+```
+
+Different tasks should define separate DTOs: a user-facing reply can use an enum
+such as `ANSWER`, `NEED_CLARIFICATION`, `OUT_OF_SCOPE`; context summarization and
+state extraction have their own contracts. These task-specific contracts are not
+yet wired into `AiAssistant.chat`, which continues to return text.
+
+Tool query results and `AiActionResponse<T>` are backend-produced data, not
+model-generated output. Send those verified values to the widget directly when
+the chat transport is implemented. Output format validation does not establish
+data ownership, business correctness or authorization to execute an action.
 
 ## Errors and verification
 

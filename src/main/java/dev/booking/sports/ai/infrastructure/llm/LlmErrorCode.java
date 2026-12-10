@@ -8,6 +8,7 @@ public enum LlmErrorCode implements ErrorCode {
     LLM_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "LLM is not enabled"),
     LLM_UPSTREAM_ERROR(HttpStatus.BAD_GATEWAY, "The AI provider request failed"),
     LLM_TOOL_LIMIT(HttpStatus.BAD_GATEWAY, "The assistant could not complete within the tool-call limit"),
+    LLM_INVALID_STRUCTURED_OUTPUT(HttpStatus.BAD_GATEWAY, "The AI provider did not return output matching the required format"),
     LLM_INVALID_RESPONSE(HttpStatus.BAD_GATEWAY, "The AI provider did not return a usable response");
 
     private final HttpStatus status;

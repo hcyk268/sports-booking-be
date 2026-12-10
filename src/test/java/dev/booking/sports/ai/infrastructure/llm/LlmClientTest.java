@@ -20,14 +20,22 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 
 import com.sun.net.httpserver.HttpServer;
 
 import dev.booking.sports.ai.application.AiAssistantService;
+import dev.booking.sports.ai.tools.AiToolRegistry;
 import dev.booking.sports.ai.AiTestToolsConfiguration;
 import dev.booking.sports.ai.config.AiConfiguration;
 import dev.booking.sports.ai.publicapi.AiAssistant;
+import dev.booking.sports.ai.application.actions.AiActionPreparationService;
+import dev.booking.sports.ai.api.dto.AiActionResponse;
+import dev.booking.sports.ai.api.dto.AiActionSummary;
+import dev.booking.sports.ai.domain.action.AiAction;
 import dev.booking.sports.booking.publicapi.BookingCustomerFacade;
 import dev.booking.sports.court.publicapi.CourtDiscoveryFacade;
 import dev.booking.sports.identity.publicapi.CurrentActor;
@@ -35,6 +43,7 @@ import dev.booking.sports.identity.publicapi.CurrentActorProvider;
 import dev.booking.sports.payment.publicapi.PaymentCustomerFacade;
 import dev.booking.sports.shared.exception.ApiException;
 import tools.jackson.databind.json.JsonMapper;
+import jakarta.validation.constraints.NotBlank;
 
 class LlmClientTest {
     private static final String RESPONSE = """
@@ -103,6 +112,166 @@ class LlmClientTest {
             assertThat(body.path("messages").size()).isEqualTo(2);
             assertThat(body.path("messages").get(0).path("role").asText()).isEqualTo("system");
             assertThat(body.path("messages").get(1).path("content").asText()).isEqualTo("Xin chào");
+        });
+    }
+
+    @Test
+    void sendsNativeJsonSchemaWithoutChangingThePromptOrSubsequentCalls() {
+        var content = "{\"message\":\"Cần chọn ngày\"}";
+        response = responseWithContent(content, "stop");
+        runner().run(context -> {
+            var client = context.getBean(LlmClient.class);
+            var prompt = new Prompt(List.of(new SystemMessage("Server policy"), new UserMessage("Tìm sân")));
+            var reply = client.callStructured(prompt, StructuredReply.class);
+            assertThat(reply.message()).isEqualTo("Cần chọn ngày");
+            var body = JsonMapper.builder().build().readTree(requests.element().body());
+            assertThat(body.path("messages").get(0).path("content").asText())
+                    .isEqualTo("Server policy");
+            assertThat(body.path("messages").get(1).path("content").asText()).isEqualTo("Tìm sân");
+            assertThat(prompt.getSystemMessage().getText()).isEqualTo("Server policy");
+            assertThat(body.path("response_format").path("type").asText()).isEqualTo("json_schema");
+            var schema = body.path("response_format").path("json_schema").path("schema");
+            assertThat(schema.path("type").asText()).isEqualTo("object");
+            assertThat(schema.path("properties").has("message")).isTrue();
+
+            response = RESPONSE;
+            assertThat(client.chat("Plain answer")).isEqualTo("Xin chào");
+            var plain = JsonMapper.builder().build().readTree(requests.stream().toList().get(1).body());
+            assertThat(plain.path("messages").size()).isEqualTo(1);
+            assertThat(plain.path("messages").get(0).path("content").asText()).isEqualTo("Plain answer");
+            assertThat(plain.has("response_format")).isFalse();
+        });
+    }
+
+    @Test
+    void nativeStructuredOutputPreservesGenericDataType() {
+        response = responseWithContent("{\"data\":{\"message\":\"Cần chọn ngày\"}}", "stop");
+        runner().run(context -> {
+            var result = context.getBean(LlmClient.class).callStructured(new Prompt("Tìm sân"),
+                    List.of(), java.util.Map.of(), new ParameterizedTypeReference<StructuredEnvelope<StructuredReply>>() { });
+            assertThat(result.data()).isInstanceOf(StructuredReply.class);
+            assertThat(result.data().message()).isEqualTo("Cần chọn ngày");
+            var body = JsonMapper.builder().build().readTree(requests.element().body());
+            assertThat(body.path("response_format").path("json_schema").path("schema")
+                    .path("properties").has("data")).isTrue();
+        });
+    }
+
+    @Test
+    void validatesDtoConstraintsAfterSpringAiParsesTheResult() {
+        runner().run(context -> {
+            for (String content : List.of("null", "{}", "{\"message\":null}", "{\"message\":\" \"}")) {
+                response = responseWithContent(content, "stop");
+                assertThatThrownBy(() -> context.getBean(LlmClient.class)
+                        .callStructured(new Prompt("Tìm sân"), StructuredReply.class))
+                        .isInstanceOfSatisfying(ApiException.class, error -> {
+                            assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_INVALID_STRUCTURED_OUTPUT);
+                            assertThat(error.getCause()).isNull();
+                        });
+            }
+            assertThat(requests).hasSize(4);
+        });
+    }
+
+    @Test
+    void validatesNestedGenericDtoConstraintsAfterSpringAiParsesTheResult() {
+        response = responseWithContent("{\"data\":{\"message\":\" \"}}", "stop");
+        runner().run(context -> {
+            assertThatThrownBy(() -> context.getBean(LlmClient.class).callStructured(new Prompt("Tìm sân"),
+                    List.of(), java.util.Map.of(), new ParameterizedTypeReference<StructuredEnvelope<StructuredReply>>() { }))
+                    .isInstanceOfSatisfying(ApiException.class, error -> {
+                        assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_INVALID_STRUCTURED_OUTPUT);
+                        assertThat(error.getCause()).isNull();
+                    });
+            assertThat(requests).hasSize(1);
+        });
+    }
+
+    @Test
+    void nativeSchemaRejectionDoesNotFallBackToPromptInstructions() {
+        status = 400;
+        response = "{\"error\":{\"message\":\"private-provider-body: unsupported response_format\",\"type\":\"invalid_request_error\"}}";
+        runner().run(context -> {
+            assertThatThrownBy(() -> context.getBean(LlmClient.class)
+                    .callStructured(new Prompt("private-prompt"), StructuredReply.class))
+                    .isInstanceOfSatisfying(ApiException.class, error -> {
+                        assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_UPSTREAM_ERROR);
+                        assertThat(error.getMessage()).doesNotContain("private-provider-body", "private-prompt");
+                        assertThat(error.getCause()).isNull();
+                    });
+            assertThat(requests).hasSize(1);
+        });
+    }
+
+    @Test
+    void nativeStructuredOutputKeepsTheToolCallLimitError() {
+        responseForRequest = request -> toolCall("getSearchOptions", "{}");
+        assistantRunner().run(context -> {
+            var courts = context.getBean(CourtDiscoveryFacade.class);
+            when(courts.getSearchOptions()).thenReturn(new CourtDiscoveryFacade.SearchOptions(List.of(), List.of()));
+            var selection = context.getBean(AiToolRegistry.class).forCurrentActor();
+            assertThatThrownBy(() -> context.getBean(LlmClient.class).callStructured(new Prompt("Lặp lại"),
+                    selection.callbacks(), selection.context(), StructuredReply.class))
+                    .isInstanceOfSatisfying(ApiException.class,
+                            error -> assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_TOOL_LIMIT));
+            verify(courts, times(4)).getSearchOptions();
+            assertThat(requests.size()).isLessThanOrEqualTo(5);
+        });
+    }
+
+    @Test
+    void validatesFinalOutputAfterToolsWithoutReexecutingToolsToRepairIt() {
+        for (String content : List.of("{\"message\":\"Đã tìm môn thể thao\"}", "private-provider-body")) {
+            requests.clear();
+            responseForRequest = request -> requests.size() == 1
+                    ? toolCall("getSearchOptions", "{}") : responseWithContent(content, "stop");
+            assistantRunner().run(context -> {
+                var courts = context.getBean(CourtDiscoveryFacade.class);
+                when(courts.getSearchOptions()).thenReturn(new CourtDiscoveryFacade.SearchOptions(List.of(), List.of()));
+                var selection = context.getBean(AiToolRegistry.class).forCurrentActor();
+                var client = context.getBean(LlmClient.class);
+                if (content.startsWith("{")) {
+                    assertThat(client.callStructured(new Prompt("Tìm môn thể thao"), selection.callbacks(),
+                            selection.context(), StructuredReply.class).message()).isEqualTo("Đã tìm môn thể thao");
+                }
+                else {
+                    assertThatThrownBy(() -> client.callStructured(new Prompt("Tìm môn thể thao"), selection.callbacks(),
+                            selection.context(), StructuredReply.class))
+                            .isInstanceOfSatisfying(ApiException.class, error -> {
+                                assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_INVALID_STRUCTURED_OUTPUT);
+                                assertThat(error.getMessage()).doesNotContain("private-provider-body");
+                                assertThat(error.getCause()).isNull();
+                            });
+                }
+                verify(courts, times(1)).getSearchOptions();
+                assertThat(requests).hasSize(2);
+                assertThat(requests.stream().toList().get(1).body()).contains("\"role\":\"tool\"");
+                for (var request : requests) {
+                    var body = JsonMapper.builder().build().readTree(request.body());
+                    assertThat(body.path("response_format").path("type").asText()).isEqualTo("json_schema");
+                    assertThat(body.path("messages").get(0).path("content").asText()).doesNotContain("JSON Schema");
+                }
+            });
+        }
+    }
+
+    @Test
+    void rejectsTruncatedFilteredOrRefusedJsonEvenWhenItsSyntaxIsValid() {
+        runner().run(context -> {
+            for (String finish : List.of("length", "content_filter")) {
+                response = responseWithContent("{\"message\":\"OK\"}", finish);
+                assertThatThrownBy(() -> context.getBean(LlmClient.class)
+                        .callStructured(new Prompt("Hello"), StructuredReply.class))
+                        .isInstanceOfSatisfying(ApiException.class,
+                                error -> assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_INVALID_STRUCTURED_OUTPUT));
+            }
+            response = responseWithContent("{\"message\":\"OK\"}", "stop")
+                    .replace("\"role\":\"assistant\"", "\"role\":\"assistant\",\"refusal\":\"private-provider-body\"");
+            assertThatThrownBy(() -> context.getBean(LlmClient.class)
+                    .callStructured(new Prompt("Hello"), StructuredReply.class))
+                    .isInstanceOfSatisfying(ApiException.class,
+                            error -> assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_INVALID_STRUCTURED_OUTPUT));
+            assertThat(requests).hasSize(3);
         });
     }
 
@@ -233,7 +402,7 @@ class LlmClientTest {
             assertThat(requests).hasSize(3);
             for (var request : requests) {
                 var body = JsonMapper.builder().build().readTree(request.body());
-                assertThat(body.path("tools").size()).isEqualTo(7);
+                assertThat(body.path("tools").size()).isEqualTo(10);
                 assertThat(request.body()).doesNotContain(actor.userId().toString(), "verifiedActor", "authorities");
             }
         });
@@ -264,8 +433,47 @@ class LlmClientTest {
         });
     }
 
+    @Test
+    void modelCanPrepareButCannotConfirmAnAction() {
+        var actor = new CurrentActor(UUID.randomUUID(), Set.of("ROLE_CUSTOMER"));
+        var court = UUID.randomUUID();
+        var action = UUID.randomUUID();
+        responseForRequest = request -> requests.size() == 1
+                ? toolCall("prepareBooking", "{\"courtId\":\"" + court + "\",\"slots\":[{\"date\":\"2030-01-02\",\"startTime\":\"19:00\",\"endTime\":\"20:00\"}]}")
+                : RESPONSE;
+        assistantRunner().run(context -> {
+            when(context.getBean(CurrentActorProvider.class).currentActor()).thenReturn(Optional.of(actor));
+            var result = new AiActionResponse<AiActionSummary>(action, AiAction.Type.CREATE_BOOKING, AiAction.Status.PENDING_CONFIRMATION,
+                    java.time.Instant.now(), java.time.Instant.now().plusSeconds(300), null);
+            when(context.getBean(AiActionPreparationService.class).prepareBooking(eq(actor.userId()), eq(court), anyList()))
+                    .thenReturn(result);
+            assertThat(context.getBean(AiAssistant.class).chat("Chuẩn bị đặt sân")).isEqualTo("Xin chào");
+            verify(context.getBean(AiActionPreparationService.class)).prepareBooking(eq(actor.userId()), eq(court), anyList());
+            assertThat(requests.stream().toList().get(1).body()).contains(action.toString(), "PENDING_CONFIRMATION")
+                    .doesNotContain("signature", "ai-action:");
+        });
+    }
+
+    @Test
+    void noConfirmationToolCanBeInvokedByTheModel() {
+        responseForRequest = request -> toolCall("confirmAction", "{\"actionId\":\"" + UUID.randomUUID() + "\"}");
+        assistantRunner().run(context -> {
+            when(context.getBean(CurrentActorProvider.class).currentActor()).thenReturn(Optional.of(
+                    new CurrentActor(UUID.randomUUID(), Set.of("ROLE_CUSTOMER"))));
+            assertThatThrownBy(() -> context.getBean(AiAssistant.class).chat("Tự xác nhận luôn"))
+                    .isInstanceOf(ApiException.class);
+            verifyNoInteractions(context.getBean(AiActionPreparationService.class));
+            assertThat(requests).hasSize(1);
+        });
+    }
+
     private ApplicationContextRunner assistantRunner() {
         return runner().withUserConfiguration(AiConfiguration.class, AiAssistantService.class, AiTestToolsConfiguration.class);
+    }
+
+    private String responseWithContent(String content, String finishReason) {
+        return RESPONSE.replace("\"Xin chào\"", JsonMapper.builder().build().writeValueAsString(content))
+                .replace("\"finish_reason\":\"stop\"", "\"finish_reason\":\"" + finishReason + "\"");
     }
 
     private String toolCall(String name, String arguments) {
@@ -278,11 +486,15 @@ class LlmClientTest {
     }
 
     private ApplicationContextRunner runner() {
-        return new ApplicationContextRunner().withUserConfiguration(LlmConfiguration.class)
+        return new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(ValidationAutoConfiguration.class))
+                .withUserConfiguration(LlmConfiguration.class)
                 .withPropertyValues("app.llm.enabled=true", "app.llm.api-key=test-api-key",
                         "app.llm.model=test-model", "app.llm.timeout=2s",
                         "app.llm.base-url=http://127.0.0.1:" + server.getAddress().getPort() + "/gateway/v1/");
     }
 
     private record Request(String method, String path, String authorization, String body) { }
+    private record StructuredReply(@NotBlank String message) { }
+    private record StructuredEnvelope<T>(@jakarta.validation.Valid T data) { }
 }

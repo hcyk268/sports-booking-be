@@ -1,14 +1,16 @@
-# Read-only AI tools
+# AI query and preparation tools
 
 `AiAssistant.chat(message)` registers tools per request and lets Spring AI execute a
 bounded model/tool loop. The public entry remains a Java interface; this change does
-not add an HTTP chat endpoint, persistent memory or mutation actions.
+not add an HTTP chat endpoint, persistent memory or business mutation actions.
+Three preparation tools additionally persist proposals only; confirmation APIs and
+execution are deferred to a later step.
 
 ## Authentication and boundaries
 
 `CurrentActorProvider` resolves the current verified application `AuthPrincipal`
 from Spring Security before the loop begins. Without it, only public tools are
-available. A verified `ROLE_CUSTOMER` gets all seven tools; admin/provider-only
+available. A verified `ROLE_CUSTOMER` gets all ten tools; admin/provider-only
 accounts get the public four. Additional admin/provider roles never broaden the
 customer tools' ownership scope.
 
@@ -32,12 +34,25 @@ read DTOs. No cross-module controller, repository, entity or HTTP DTO import is 
 | `listMyBookings` | Optional date, status, page, size | Current customer's paginated bookings and slots |
 | `getMyBooking` | bookingId UUID | Current customer's booking status, totals, hold expiry and slots |
 | `getMyBookingPayments` | bookingId UUID | Payment status/totals/expiry, refund summaries and `canResumeCheckout` |
+| `prepareBooking` | courtId, 1..20 exact date/startTime/endTime slots | Quote, proposal/actionId and expiry; no hold |
+| `prepareBookingCancellation` | bookingId, optional reason | Version-bound owned-booking proposal; no cancellation/refund |
+| `preparePaymentCheckout` | bookingId, optional paymentMethod | CREATE/RESUME proposal; no checkout/invoice |
 
-The final three tools require customer authentication. Booking UUIDs are returned by
+The customer query and preparation tools require customer authentication. Booking UUIDs are returned by
 `listMyBookings`; a human-readable booking code cannot be used as a UUID. DTOs omit
 customer/owner IDs, cancellation actor IDs, raw receipts, gateway forms and admin
 notes. Empty payment results mean no payment has been initiated, not a verified
 payment failure. Checkout availability does not create or resume a checkout.
+
+Preparation persists the `AiAction` JPA entity through `AiActionRepository` in
+`ai_action_proposals` (migration V32, status added in V33): verified customer,
+operation type, status, server-generated payload, creation time and expiry. `AI_ACTION_TTL`
+defaults to 5 minutes, capped by slot start or payment deadline where applicable.
+The returned `PENDING_CONFIRMATION` metadata has no confirmation/execution API yet.
+Responses use `AiActionResponse<T>` with the proposal data in `data`; the three
+preparation tools currently supply `AiActionSummary` as that data type.
+Stored payloads use `AiActionPayload<T>` with `schemaVersion: 2` and `data`
+containing the summary and the snapshot for that action type only.
 
 ## Search and input rules
 
@@ -74,7 +89,8 @@ The tool manager permits 10 total tool calls and 4 calls per tool per turn, disa
 global callback resolution fallback, and maps a limit breach to `LLM_TOOL_LIMIT`
 (502). Limits are counted across the current loop history, not on shared singleton
 state. The LLM HTTP timeout is per provider request, not an overall deadline for
-all database work and provider requests in a turn. All seven tools are read-only.
+all database work and provider requests in a turn. Query tools are read-only;
+preparation tools only persist proposals without changing booking/payment data.
 
 ## Verification
 
