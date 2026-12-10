@@ -89,6 +89,8 @@ configured hours, pricing, and closures; they do not expose live booking occupan
 
 - [Documentation index](docs/README.md) — reading paths and documentation conventions.
 - [Local development](docs/guides/local-development.md) — setup, configuration, and troubleshooting.
+- [AI module and OpenAI-compatible LLM](docs/guides/llm.md) — assistant system prompt, configuration, and Java usage.
+- [Read-only AI tools](docs/guides/ai-tools.md) — seven query tools, authentication, input rules, and verification.
 - [API reference](docs/api/README.md) — endpoints, conventions, and error codes.
 - [System architecture](docs/architecture/architecture.md) — components and data ownership.
 - [Module boundaries](docs/architecture/module-boundaries.md) — dependencies and public contracts.

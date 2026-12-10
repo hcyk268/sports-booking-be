@@ -19,6 +19,7 @@ modifier alone is insufficient. `shared` is an open module.
 | `payment` | `shared`, `booking :: api`, `booking :: events` | Obligations, attempts, receipts, IPN inbox, settlement and refund records |
 | `review` | `shared`, `booking :: api`, `court :: api` | Ratings, comments, replies, soft deletion and visibility moderation |
 | `notification` | `shared`, `identity :: events`, `identity :: api`, `booking :: events` | User inbox, realtime hints, email rendering, delivery and deduplication |
+| `ai` | `shared`, `identity :: api`, `court :: api`, `booking :: api`, `payment :: api` | Assistant prompt, per-request read tools, verified actor context and LLM integration |
 | `shared` | No feature module | Envelopes, errors, persistence helpers, rate limiting, outbox and upload infrastructure |
 
 Other feature-module entities, repositories, controllers and HTTP DTOs are internal.
@@ -28,12 +29,14 @@ Cross-module identifiers are UUID values rather than JPA entity relationships.
 
 | Named interface | Contracts | Consumers |
 | --- | --- | --- |
-| `identity :: api` | `EmailRecipientDirectory` for recipient snapshots; `StreamSessionVerifier` for stream authentication checks | `notification` |
+| `identity :: api` | `EmailRecipientDirectory`, `StreamSessionVerifier`, `CurrentActorProvider` and immutable `CurrentActor` | `notification`, `ai` |
 | `identity :: events` | Identity email intents and `IdentityOutboxMessageTypes` | `notification` |
-| `court :: api` | `CourtFacade` for ownership, publication, daily schedule snapshots (`CourtDailySchedule`) and priced schedule quotations | `booking`, `review` |
-| `booking :: api` | `BookingPaymentFacade` and immutable snapshots; `ReviewEligibility` | `payment`, `review` |
+| `court :: api` | `CourtFacade` for schedules/ownership; `CourtDiscoveryFacade` for public search/options/details | `booking`, `review`, `ai` |
+| `booking :: api` | `BookingPaymentFacade`, `ReviewEligibility`, `BookingCustomerFacade` for availability and customer-owned reads | `payment`, `review`, `ai` |
+| `payment :: api` | `PaymentCustomerFacade` for customer-owned payment summaries and checkout availability | `ai` |
 | `booking :: events` | Held, confirmed, cancelled and expired payloads; `BookingOutboxMessageTypes` | `payment`, `notification` |
 | `payment :: events` | Payment succeeded/review-required payloads and message types | No current feature-module consumer |
+| `ai :: api` | `AiAssistant` for single-turn assistance with server-owned instructions | No current feature-module consumer |
 
 ### Booking and payment
 
@@ -51,6 +54,20 @@ Payment must not write booking tables directly.
 Payment query repositories currently join booking/court tables through read-only
 projections for visibility filtering. This is explicit schema coupling; new access
 should use narrow public facades rather than extend that coupling implicitly.
+
+### AI assistance
+
+`AiAssistant` is the only named public AI contract. Its implementation constructs a
+fresh system/user message pair and a per-request tool selection. Identity provides
+the verified actor from the security context. AI passes that immutable snapshot to
+private tools via non-model `ToolContext`; model arguments cannot choose the actor.
+Public requests get four court/availability tools. Verified customers get three
+additional own-booking/payment tools. ADMIN/PROVIDER privileges are never forwarded
+to these customer facades. Read DTOs omit customer/owner identities, raw receipts,
+gateway payloads and admin notes. All business reads go through the owning module's
+named interfaces. The prompt, bindings and LLM configuration are internal to AI;
+no reservation, payment mutation or cancellation tools are registered.
+See the [AI guide](../guides/llm.md) for prompt policy and configuration.
 
 ### Notifications and email
 

@@ -1,0 +1,89 @@
+# Read-only AI tools
+
+`AiAssistant.chat(message)` registers tools per request and lets Spring AI execute a
+bounded model/tool loop. The public entry remains a Java interface; this change does
+not add an HTTP chat endpoint, persistent memory or mutation actions.
+
+## Authentication and boundaries
+
+`CurrentActorProvider` resolves the current verified application `AuthPrincipal`
+from Spring Security before the loop begins. Without it, only public tools are
+available. A verified `ROLE_CUSTOMER` gets all seven tools; admin/provider-only
+accounts get the public four. Additional admin/provider roles never broaden the
+customer tools' ownership scope.
+
+An immutable actor snapshot is passed via `ToolContext`, not model-visible arguments.
+Changing `customerId` in a model's tool call cannot change the actor. Async callers
+must establish the verified security context before entering `AiAssistant.chat`;
+private tools do not read thread-local authentication later in the model loop.
+
+AI imports only the public `court`, `booking`, `payment`, and `identity` interfaces.
+Adapters in the owning modules call the existing application services and map to
+read DTOs. No cross-module controller, repository, entity or HTTP DTO import is used.
+
+## Tools
+
+| Tool | Model inputs | Result |
+| --- | --- | --- |
+| `getSearchOptions` | None | Active sport IDs/codes/names and public cities |
+| `searchCourts` | Optional keyword, city, sportCode, date, startTime, endTime, minPrice, maxPrice, budgetUnit, page, size | Paginated public court summaries and matching schedule prices; `bookingOccupancyChecked=false` |
+| `getCourtDetails` | courtId UUID | Name, sport, address, description, amenities, rules and public image URLs |
+| `getCourtAvailability` | courtId UUID, date | Daily slot prices, availability, reason and booking timezone |
+| `listMyBookings` | Optional date, status, page, size | Current customer's paginated bookings and slots |
+| `getMyBooking` | bookingId UUID | Current customer's booking status, totals, hold expiry and slots |
+| `getMyBookingPayments` | bookingId UUID | Payment status/totals/expiry, refund summaries and `canResumeCheckout` |
+
+The final three tools require customer authentication. Booking UUIDs are returned by
+`listMyBookings`; a human-readable booking code cannot be used as a UUID. DTOs omit
+customer/owner IDs, cancellation actor IDs, raw receipts, gateway forms and admin
+notes. Empty payment results mean no payment has been initiated, not a verified
+payment failure. Checkout availability does not create or resume a checkout.
+
+## Search and input rules
+
+- Dates must be absolute `YYYY-MM-DD`; times must be whole-minute `HH:mm` values.
+  Resolve relative dates from the server-owned system prompt time context first.
+- `city` is an exact city from `getSearchOptions`; use `keyword` for area/name/address.
+- Time filters require both start/end on the same date, with start before end.
+- Date is required for time or budget filters.
+- Prices are non-negative VND amounts. Supply `budgetUnit=TOTAL` or `PER_HOUR` whenever
+  filtering price; ask the user if the unit is ambiguous.
+- `PER_HOUR` requires a date/time interval. The tool converts to total price, e.g.
+  200,000 VND/hour for 19:00–21:00 becomes a maximum total of 400,000 VND. Do not
+  multiply the budget in the model as well. Minima round up and maxima round down
+  to two decimal places so conversion never expands the requested price range.
+- Without a time interval, TOTAL filters individual schedule slots.
+- Search checks schedules/prices/closures, not occupying bookings. Always query
+  availability before saying a slot is free. Availability is a snapshot; a future
+  booking action must recheck and reserve through booking's existing transaction.
+- Pagination defaults to page 0/size 5; page range is 0..1000 and size range is 1..20.
+  Respect `pagination.hasNext`; one page does not represent all results.
+
+## Results, errors and limits
+
+Tools return `{success, code, message, data}`. Business errors keep their public
+error code/default message. Invalid input returns `INVALID_TOOL_ARGUMENTS`, missing
+server identity returns `AUTHENTICATION_REQUIRED`, and non-customer contexts return
+`CUSTOMER_ROLE_REQUIRED`. Unexpected infrastructure failures return `TOOL_UNAVAILABLE`
+without exception bodies, SQL, credentials or stack traces.
+
+An error is never a successful empty result. The assistant must not infer that a
+court is fully booked or a payment failed merely because a query failed.
+
+The tool manager permits 10 total tool calls and 4 calls per tool per turn, disables
+global callback resolution fallback, and maps a limit breach to `LLM_TOOL_LIMIT`
+(502). Limits are counted across the current loop history, not on shared singleton
+state. The LLM HTTP timeout is per provider request, not an overall deadline for
+all database work and provider requests in a turn. All seven tools are read-only.
+
+## Verification
+
+```powershell
+.\mvnw.cmd '-Dtest=AiQueryToolsTest,AiAssistantServiceTest,AiSystemPromptTest,LlmClientTest,LlmConfigurationTest,SecurityContextCurrentActorProviderTest,CourtDiscoveryFacadeAdapterTest,BookingCustomerFacadeAdapterTest,PaymentCustomerFacadeAdapterTest,BookingQueryServiceTest,PaymentQueryServiceTest,ArchitectureTest' test
+```
+
+The tests use mock repositories/services and a local fake OpenAI-compatible HTTP
+server. They verify actual tool-call round trips, authentication-based registration,
+non-model actor context, cross-customer access denial, budget conversion, DTO field
+minimization, repeated-tool limits and module boundaries. They require no real model
+credentials or database/broker and do not evaluate a real model's answer quality.
