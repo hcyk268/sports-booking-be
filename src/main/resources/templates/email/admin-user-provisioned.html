@@ -1,18 +1,39 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" th:replace="~{email/fragments/layout :: layout(~{::main})}">
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+	  th:replace="~{email/fragments/layout :: layout('Tài khoản Sports Booking của bạn đã được tạo', 'Thông tin đăng nhập tài khoản Sports Booking vừa được quản trị viên khởi tạo.', 'Tài khoản mới', ~{::main})}">
 <th:block th:fragment="main">
-	<p th:text="|Xin chao ${fullName},|">Xin chao,</p>
-	<p>Quan tri vien da tao tai khoan Sports Booking cho ban. Dang nhap bang email va mat khau tam thoi duoi day:</p>
-	<p style="margin:16px 0;font-size:15px;">
-		<strong>Email:</strong> <span th:text="${email}">email</span><br/>
-		<strong>Mat khau tam thoi:</strong> <span th:text="${temporaryPassword}" style="font-family:monospace;">password</span>
+	<th:block th:replace="~{email/fragments/components :: heading('Tài khoản của bạn đã được tạo')}"></th:block>
+	<th:block th:replace="~{email/fragments/components :: greeting(${fullName})}"></th:block>
+	<p style="margin:0 0 18px;font-size:15px;color:#334155;">
+		Quản trị viên đã khởi tạo tài khoản <strong style="color:#0f172a;">Sports Booking</strong> cho bạn.
+		Hãy sử dụng thông tin đăng nhập tạm thời dưới đây để truy cập hệ thống:
 	</p>
-	<p style="margin:24px 0;">
-		<a th:href="${loginUrl}"
-		   style="display:inline-block;background-color:#0f766e;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:bold;">
-			Dang nhap
-		</a>
-	</p>
-	<p style="font-size:14px;color:#52525b;">Vui long doi mat khau ngay sau khi dang nhap lan dau.</p>
+	<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+		   style="margin:0 0 6px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
+		<tr>
+			<td style="padding:16px 18px;">
+				<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+					<tr>
+						<td style="padding:0 0 12px;font-size:13px;color:#64748b;width:40%;vertical-align:middle;">Email đăng nhập</td>
+						<td align="right" style="padding:0 0 12px;font-size:14px;font-weight:700;color:#0f172a;word-break:break-word;">
+							<span th:text="${email}">email@example.com</span>
+						</td>
+					</tr>
+					<tr>
+						<td style="padding:12px 0 0;border-top:1px solid #e2e8f0;font-size:13px;color:#64748b;vertical-align:middle;">Mật khẩu tạm thời</td>
+						<td align="right" style="padding:12px 0 0;border-top:1px solid #e2e8f0;">
+							<code th:text="${temporaryPassword}"
+								  style="display:inline-block;background-color:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:6px 12px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:14px;font-weight:700;letter-spacing:0.6px;color:#0f172a;">
+								password
+							</code>
+						</td>
+					</tr>
+				</table>
+			</td>
+		</tr>
+	</table>
+	<th:block th:replace="~{email/fragments/components :: ctaButton(${loginUrl}, 'Đăng nhập ngay')}"></th:block>
+	<th:block th:replace="~{email/fragments/components :: warningBox('Khuyến nghị bảo mật', 'Vì lý do an toàn, vui lòng đổi mật khẩu ngay sau khi đăng nhập lần đầu.')}"></th:block>
+	<th:block th:replace="~{email/fragments/components :: fallbackLink(${loginUrl})}"></th:block>
 </th:block>
 </html>

@@ -1,14 +1,18 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" th:replace="~{email/fragments/layout :: layout(~{::main})}">
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+	  th:replace="~{email/fragments/layout :: layout('Kích hoạt tài khoản Sports Booking', 'Hoàn tất xác thực email để kích hoạt tài khoản Sports Booking của bạn.', 'Xác thực tài khoản', ~{::main})}">
 <th:block th:fragment="main">
-	<p th:text="|Xin chao ${fullName},|">Xin chao,</p>
-	<p>Nhan vao lien ket duoi day de kich hoat tai khoan Sports Booking cua ban:</p>
-	<p style="margin:24px 0;">
-		<a th:href="${verificationUrl}"
-		   style="display:inline-block;background-color:#0f766e;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:bold;">
-			Kich hoat tai khoan
-		</a>
+	<th:block th:replace="~{email/fragments/components :: heading('Kích hoạt tài khoản')}"></th:block>
+	<th:block th:replace="~{email/fragments/components :: greeting(${fullName})}"></th:block>
+	<p style="margin:0 0 8px;font-size:15px;color:#334155;">
+		Cảm ơn bạn đã đăng ký tài khoản tại <strong style="color:#0f172a;">Sports Booking</strong>.
+		Vui lòng nhấn vào nút bên dưới để xác nhận địa chỉ email và hoàn tất kích hoạt tài khoản:
 	</p>
-	<p style="font-size:14px;color:#52525b;">Lien ket chi dung duoc mot lan va se het han sau 24 gio.</p>
+	<th:block th:replace="~{email/fragments/components :: ctaButton(${verificationUrl}, 'Kích hoạt tài khoản')}"></th:block>
+	<th:block th:replace="~{email/fragments/components :: infoBox('Thời hạn liên kết', 'Liên kết kích hoạt chỉ sử dụng được một lần và sẽ hết hạn sau 24 giờ kể từ thời điểm gửi.')}"></th:block>
+	<th:block th:replace="~{email/fragments/components :: fallbackLink(${verificationUrl})}"></th:block>
+	<p style="margin:20px 0 0;font-size:13px;color:#64748b;">
+		Nếu bạn không đăng ký tài khoản tại Sports Booking, vui lòng bỏ qua email này.
+	</p>
 </th:block>
 </html>

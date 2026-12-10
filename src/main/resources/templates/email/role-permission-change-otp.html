@@ -1,13 +1,32 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" th:replace="~{email/fragments/layout :: layout(~{::main})}">
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+	  th:replace="~{email/fragments/layout :: layout('Mã xác thực thay đổi quyền vai trò', 'Mã OTP xác nhận cập nhật quyền hạn vai trò trên hệ thống Sports Booking.', 'Quản trị phân quyền', ~{::main})}">
 <th:block th:fragment="main">
-	<p th:text="|Xin chao ${fullName},|">Xin chao,</p>
-	<p>
-		Ma xac thuc de cap nhat quyen cho vai tro
-		<strong th:text="${roleCode}">ROLE</strong>
-		la:
-		<strong th:text="${otp}" style="font-size:20px;letter-spacing:2px;">000000</strong>
+	<th:block th:replace="~{email/fragments/components :: heading('Xác nhận thay đổi quyền vai trò')}"></th:block>
+	<th:block th:replace="~{email/fragments/components :: greeting(${fullName})}"></th:block>
+	<p style="margin:0 0 16px;font-size:15px;color:#334155;">
+		Hệ thống ghi nhận yêu cầu cập nhật quyền hạn cho vai trò dưới đây.
+		Vui lòng nhập mã xác thực (OTP) để xác nhận áp dụng thay đổi:
 	</p>
-	<p th:text="|Ma het han sau ${ttlMinutes} phut.|">Ma het han sau N phut.</p>
+	<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+		   style="margin:0 0 6px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
+		<tr>
+			<td style="padding:14px 18px;">
+				<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+					<tr>
+						<td style="font-size:13px;color:#64748b;vertical-align:middle;">Vai trò bị ảnh hưởng</td>
+						<td align="right" style="vertical-align:middle;">
+							<span th:text="${roleCode}"
+								  style="display:inline-block;background-color:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:4px 12px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:13px;font-weight:700;color:#3730a3;">
+								ROLE
+							</span>
+						</td>
+					</tr>
+				</table>
+			</td>
+		</tr>
+	</table>
+	<th:block th:replace="~{email/fragments/components :: otpBox(${otp}, ${ttlMinutes})}"></th:block>
+	<th:block th:replace="~{email/fragments/components :: warningBox('Lưu ý quản trị', 'Khi thay đổi quyền được áp dụng, tất cả phiên đăng nhập hiện tại của người dùng thuộc vai trò này sẽ bị đăng xuất. Nếu bạn không khởi tạo thao tác này, hãy bỏ qua email và kiểm tra bảo mật tài khoản quản trị.')}"></th:block>
 </th:block>
 </html>

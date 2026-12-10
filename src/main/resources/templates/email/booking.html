@@ -1,16 +1,122 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" th:replace="~{email/fragments/layout :: layout(~{::main})}">
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+	  th:replace="~{email/fragments/layout :: layout(|${title} – ${bookingCode}|, ${body}, 'Thông báo đặt sân', ~{::main})}">
 <th:block th:fragment="main">
-    <p th:text="|Xin chào ${fullName},|">Xin chào,</p>
-    <h2 th:text="${title}">Thông báo đặt sân</h2>
-    <p th:text="${body}">Trạng thái đơn đặt sân đã thay đổi.</p>
-    <p>Mã đặt sân: <strong th:text="${bookingCode}"></strong></p>
-    <p>Giá trị đơn đặt sân: <strong th:text="|${amount} ${currency}|"></strong></p>
-    <div th:if="${!#lists.isEmpty(slots)}">
-        <p th:text="|Khung giờ (${zoneId}):|"></p>
-        <ul><li th:each="slot : ${slots}" th:text="${slot}"></li></ul>
-    </div>
-    <p th:if="${!#strings.isEmpty(cancellationReason)}" th:text="|Lý do hủy: ${cancellationReason}|"></p>
-    <p>Vui lòng kiểm tra chi tiết đơn đặt sân trong tài khoản Sports Booking của bạn.</p>
+	<p style="margin:0 0 12px;">
+		<span th:text="${statusLabel}"
+			  th:style="${statusKey == 'CANCELLED'}
+				  ? 'display:inline-block;background-color:#fff1f2;border:1px solid #fecdd3;color:#be123c;font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;'
+				  : (${statusKey == 'EXPIRED'}
+					  ? 'display:inline-block;background-color:#fffbeb;border:1px solid #fde68a;color:#b45309;font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;'
+					  : 'display:inline-block;background-color:#f0fdfa;border:1px solid #99f6e4;color:#0f766e;font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;')">
+			Đã xác nhận
+		</span>
+	</p>
+	<th:block th:replace="~{email/fragments/components :: heading(${title})}"></th:block>
+	<th:block th:replace="~{email/fragments/components :: greeting(${fullName})}"></th:block>
+	<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+		   th:style="${statusKey == 'CANCELLED'}
+			   ? 'margin:0 0 20px;background-color:#fff1f2;border:1px solid #fecdd3;border-left:4px solid #e11d48;border-radius:10px;'
+			   : (${statusKey == 'EXPIRED'}
+				   ? 'margin:0 0 20px;background-color:#fffbeb;border:1px solid #fde68a;border-left:4px solid #d97706;border-radius:10px;'
+				   : 'margin:0 0 20px;background-color:#f0fdfa;border:1px solid #99f6e4;border-left:4px solid #0f766e;border-radius:10px;')">
+		<tr>
+			<td style="padding:14px 16px;">
+				<p th:text="${body}" style="margin:0;font-size:14px;line-height:1.6;color:#0f172a;font-weight:500;">
+					Trạng thái đơn đặt sân đã thay đổi.
+				</p>
+			</td>
+		</tr>
+	</table>
+
+	<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+		   style="margin:0 0 20px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+		<tr>
+			<td style="background-color:#f1f5f9;border-bottom:1px solid #e2e8f0;padding:12px 18px;">
+				<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+					<tr>
+						<td style="font-size:11px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:#475569;">
+							Chi tiết đơn đặt sân
+						</td>
+						<td align="right">
+							<span th:text="${bookingCode}"
+								  style="display:inline-block;background-color:#ffffff;border:1px solid #cbd5e1;border-radius:6px;padding:2px 8px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:12px;font-weight:700;color:#0f172a;">
+								BK-001
+							</span>
+						</td>
+					</tr>
+				</table>
+			</td>
+		</tr>
+		<tr>
+			<td style="padding:16px 18px;">
+				<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+					<tr>
+						<td style="padding:0 0 10px;font-size:13px;color:#64748b;width:42%;">Mã đặt sân</td>
+						<td align="right" style="padding:0 0 10px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:14px;font-weight:700;color:#0f172a;">
+							<span th:text="${bookingCode}">BK-001</span>
+						</td>
+					</tr>
+					<tr>
+						<td style="padding:10px 0;border-top:1px solid #e2e8f0;font-size:13px;color:#64748b;">Trạng thái</td>
+						<td align="right" style="padding:10px 0;border-top:1px solid #e2e8f0;font-size:13px;font-weight:700;color:#0f172a;">
+							<span th:text="${statusLabel}">Đã xác nhận</span>
+						</td>
+					</tr>
+					<tr>
+						<td style="padding:10px 0 0;border-top:1px solid #e2e8f0;font-size:13px;color:#64748b;">Giá trị đơn đặt sân</td>
+						<td align="right"
+							th:style="${statusKey == 'CONFIRMED'}
+								? 'padding:10px 0 0;border-top:1px solid #e2e8f0;font-size:16px;font-weight:800;color:#0f766e;'
+								: 'padding:10px 0 0;border-top:1px solid #e2e8f0;font-size:16px;font-weight:800;color:#0f172a;'">
+							<span th:text="|${amount} ${currency}|">300.000 VND</span>
+						</td>
+					</tr>
+				</table>
+
+				<div th:if="${!#lists.isEmpty(slotRows)}" style="margin-top:16px;padding-top:14px;border-top:1px dashed #cbd5e1;">
+					<p th:text="|Khung giờ (${zoneId}):|"
+					   style="margin:0 0 10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:#475569;">
+						Khung giờ (Asia/Ho_Chi_Minh):
+					</p>
+					<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+						   style="background-color:#ffffff;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
+						<tr th:each="slot, iter : ${slotRows}">
+							<td th:style="${iter.index == 0} ? 'padding:10px 12px;font-size:13px;color:#0f172a;' : 'padding:10px 12px;border-top:1px solid #e2e8f0;font-size:13px;color:#0f172a;'">
+								<span th:text="|#${iter.count}|"
+									  style="display:inline-block;margin-right:6px;background-color:#f0fdfa;color:#0f766e;font-size:11px;font-weight:700;padding:1px 6px;border-radius:4px;">
+									#1
+								</span>
+								<span th:text="${slot.timeRange}">13/11/2026 10:00 – 13/11/2026 11:00</span>
+							</td>
+							<td align="right"
+								th:style="${iter.index == 0} ? 'padding:10px 12px;font-size:13px;font-weight:700;color:#334155;white-space:nowrap;' : 'padding:10px 12px;border-top:1px solid #e2e8f0;font-size:13px;font-weight:700;color:#334155;white-space:nowrap;'">
+								<span th:text="${slot.price}">300.000 VND</span>
+							</td>
+						</tr>
+					</table>
+				</div>
+			</td>
+		</tr>
+	</table>
+
+	<table th:if="${!#strings.isEmpty(cancellationReason)}"
+		   role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+		   style="margin:0 0 20px;background-color:#fff1f2;border:1px solid #fecdd3;border-left:4px solid #e11d48;border-radius:10px;">
+		<tr>
+			<td style="padding:14px 16px;">
+				<p style="margin:0 0 4px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:#be123c;">
+					Lý do hủy:
+				</p>
+				<p th:text="${cancellationReason}" style="margin:0;font-size:14px;line-height:1.55;color:#881337;">
+					Lý do hủy đơn đặt sân.
+				</p>
+			</td>
+		</tr>
+	</table>
+
+	<p style="margin:0;font-size:14px;color:#475569;">
+		Vui lòng kiểm tra chi tiết đơn đặt sân trong tài khoản <strong style="color:#0f172a;">Sports Booking</strong> của bạn.
+	</p>
 </th:block>
 </html>

@@ -39,6 +39,21 @@ class BookingEmailTemplateServiceTest {
     @Test void omitsCancellationReasonAndSlotsWhenAbsent() {
         var email = templates().render("Customer", "Đặt sân thành công", "Đã xác nhận.",
                 new BookingEmailDetails("BK-002", new BigDecimal("300000"), "VND", List.of(), null));
-        assertThat(email.htmlBody()).contains("BK-002", "Đã xác nhận.").doesNotContain("Lý do hủy:", "Khung giờ (");
+        assertThat(email.htmlBody()).contains("BK-002", "Đã xác nhận.", "Đã xác nhận").doesNotContain("Lý do hủy:", "Khung giờ (");
+    }
+
+    @Test void rendersExpiredStatusAndSlotBreakdownPrices() {
+        var slot = new BookingSlotSnapshot(UUID.randomUUID(), UUID.randomUUID(),
+                Instant.parse("2026-11-13T11:00:00Z"), Instant.parse("2026-11-13T12:00:00Z"), new BigDecimal("150000"));
+        var email = templates().render("Minh Anh", "Đặt sân đã hết hạn", "Đơn đặt sân BK-003 đã hết thời gian thanh toán.",
+                new BookingEmailDetails("BK-003", new BigDecimal("150000"), "VND", List.of(slot), null));
+        assertThat(email.subject()).isEqualTo("Đặt sân đã hết hạn – BK-003");
+        assertThat(email.htmlBody().trim()).startsWith("<!DOCTYPE html>");
+        assertThat(email.htmlBody())
+                .containsOnlyOnce("<html")
+                .containsOnlyOnce("<body")
+                .doesNotContain("<th:block")
+                .contains("BK-003", "Đã hết hạn", "150.000 VND", "13/11/2026 18:00", "13/11/2026 19:00", "Sports Booking")
+                .doesNotContain("Lý do hủy:");
     }
 }

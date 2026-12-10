@@ -34,8 +34,8 @@ class EmailTemplateServiceTest {
 		RenderedEmail email = emailTemplateService.verification("Minh Anh", "https://app.example/verify?token=abc");
 
 		assertThat(email.subject()).isEqualTo("Kích hoạt tài khoản Sports Booking");
-		assertThat(email.htmlBody()).contains("Minh Anh");
-		assertThat(email.htmlBody()).contains("https://app.example/verify?token=abc");
+		assertValidEmailDocument(email.htmlBody());
+		assertThat(email.htmlBody()).contains("Minh Anh", "https://app.example/verify?token=abc", "Sports Booking", "Kích hoạt tài khoản");
 	}
 
 	@Test
@@ -43,8 +43,17 @@ class EmailTemplateServiceTest {
 		RenderedEmail email = emailTemplateService.passwordReset("Minh Anh", "123456", Duration.ofMinutes(10));
 
 		assertThat(email.subject()).isEqualTo("Mã xác thực đặt lại mật khẩu");
-		assertThat(email.htmlBody()).contains("123456");
-		assertThat(email.htmlBody()).contains("10");
+		assertValidEmailDocument(email.htmlBody());
+		assertThat(email.htmlBody()).contains("123456", "10", "Đặt lại mật khẩu");
+	}
+
+	@Test
+	void passwordChangeOtp_rendersOtpAndTtl() {
+		RenderedEmail email = emailTemplateService.passwordChangeOtp("Minh Anh", "654321", Duration.ofMinutes(5));
+
+		assertThat(email.subject()).isEqualTo("Mã xác thực đổi mật khẩu");
+		assertValidEmailDocument(email.htmlBody());
+		assertThat(email.htmlBody()).contains("Minh Anh", "654321", "5", "Xác nhận đổi mật khẩu");
 	}
 
 	@Test
@@ -52,6 +61,36 @@ class EmailTemplateServiceTest {
 		RenderedEmail email = emailTemplateService.passwordChanged("Minh Anh");
 
 		assertThat(email.subject()).isEqualTo("Mật khẩu của bạn đã được thay đổi");
-		assertThat(email.htmlBody()).contains("Minh Anh");
+		assertValidEmailDocument(email.htmlBody());
+		assertThat(email.htmlBody()).contains("Minh Anh", "Đã đăng xuất trên mọi thiết bị");
+	}
+
+	@Test
+	void adminUserProvisioned_rendersCredentialsAndEscapesUntrustedFields() {
+		RenderedEmail email = emailTemplateService.adminUserProvisioned(
+				"<b>Minh Anh</b>",
+				"user@example.com",
+				"Temp<Pass>123",
+				"https://app.example/login");
+
+		assertThat(email.subject()).isEqualTo("Tài khoản Sports Booking của bạn đã được tạo");
+		assertValidEmailDocument(email.htmlBody());
+		assertThat(email.htmlBody())
+				.contains("&lt;b&gt;Minh Anh&lt;/b&gt;", "user@example.com", "Temp&lt;Pass&gt;123", "https://app.example/login", "Đăng nhập ngay")
+				.doesNotContain("<b>Minh Anh</b>", "<Pass>");
+	}
+
+	@Test
+	void rolePermissionChangeOtp_rendersRoleCodeOtpAndTtl() {
+		RenderedEmail email = emailTemplateService.rolePermissionChangeOtp("Quản trị viên", "PROVIDER", "789012", Duration.ofMinutes(10));
+
+		assertThat(email.subject()).isEqualTo("Mã xác thực thay đổi quyền vai trò");
+		assertValidEmailDocument(email.htmlBody());
+		assertThat(email.htmlBody()).contains("Quản trị viên", "PROVIDER", "789012", "10", "Xác nhận thay đổi quyền vai trò");
+	}
+
+	private static void assertValidEmailDocument(String html) {
+		assertThat(html.trim()).startsWith("<!DOCTYPE html>");
+		assertThat(html).containsOnlyOnce("<html").containsOnlyOnce("<body").doesNotContain("<th:block");
 	}
 }
