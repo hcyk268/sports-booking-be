@@ -23,6 +23,9 @@ server:
 logging:
   pattern:
     level: "%5p [requestId=%X{requestId:-}]"
+  level:
+    # The model's empty-choice warning includes the entire prompt.
+    org.springframework.ai.openai.OpenAiChatModel: ERROR
 
 springdoc:
   api-docs:
@@ -44,6 +47,18 @@ management:
       show-details: never
 
 app:
+  ai:
+    zone-id: ${AI_ZONE_ID:Asia/Ho_Chi_Minh}
+
+  llm:
+    enabled: ${LLM_ENABLED:false}
+    # API root including its version/prefix; the client appends /chat/completions.
+    base-url: ${LLM_BASE_URL:https://api.openai.com/v1}
+    api-key: ${LLM_API_KEY:}
+    model: ${LLM_MODEL:}
+    timeout: ${LLM_TIMEOUT:60s}
+    max-retries: ${LLM_MAX_RETRIES:0}
+
   notification:
     realtime:
       channel: ${spring.application.name}:${spring.profiles.active}:notification.changed
