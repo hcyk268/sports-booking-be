@@ -2,6 +2,7 @@ package dev.booking.sports.court.application;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.springframework.data.jpa.domain.Specification;
 import dev.booking.sports.court.domain.enums.CourtStatus;
@@ -16,7 +17,7 @@ public final class CourtSpecifications {
     }
 
     public static Specification<Court> publicCourts(
-            String keyword, String city, UUID sportId) {
+            String keyword, String city, UUID sportId, String sportCode) {
         return (root, query, cb) -> {
             List<Predicate> conditions = new ArrayList<>();
             conditions.add(cb.equal(root.get("status"), CourtStatus.ACTIVE));
@@ -37,6 +38,9 @@ public final class CourtSpecifications {
             }
             if (sportId != null) {
                 conditions.add(cb.equal(root.get("sport").get("id"), sportId));
+            }
+            if (sportCode != null && !sportCode.isBlank()) {
+                conditions.add(cb.equal(root.get("sport").get("code"), sportCode.strip().toUpperCase(Locale.ROOT)));
             }
             return cb.and(conditions.toArray(Predicate[]::new));
         };

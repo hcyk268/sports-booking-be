@@ -21,6 +21,7 @@ import dev.booking.sports.court.api.dto.response.CourtResponse;
 import dev.booking.sports.court.api.dto.response.CourtScheduleResponse.Slot;
 import dev.booking.sports.court.api.dto.response.CourtSearchResultResponse.Match;
 import dev.booking.sports.court.application.CourtScheduleCalculator;
+import dev.booking.sports.court.application.CourtCardDetails;
 import dev.booking.sports.court.application.CourtSpecifications;
 import dev.booking.sports.court.domain.repository.CourtClosureRepository;
 import dev.booking.sports.court.domain.repository.CourtOperatingHoursRepository;
@@ -41,6 +42,7 @@ public class RecommendationResults {
     private final CourtClosureRepository closures;
     private final CourtScheduleCalculator calculator;
     private final JdbcClient jdbc;
+    private final CourtCardDetails cardDetails;
 
     @Value("${app.booking.zone-id:Asia/Ho_Chi_Minh}")
     private ZoneId zone;
@@ -69,16 +71,18 @@ public class RecommendationResults {
             RecommendationContext context, Instant now, int remaining) {
         var ids = ordered.stream().map(RecommendationRanker.Candidate::id).toList();
         var availableCourts = courts.findAll(
-                CourtSpecifications.publicCourts(null, context.city(), context.sportId())
+                CourtSpecifications.publicCourts(null, context.city(), context.sportId(), context.sportCode())
                         .and((root, query, cb) -> root.get("id").in(ids)),
                 PageRequest.of(0, ids.size())).stream()
                 .collect(Collectors.toMap(court -> court.getId(), Function.identity()));
 
         var date = context.date();
         if (date == null) {
+            var details = cardDetails.load(List.copyOf(availableCourts.keySet()));
             return ordered.stream().filter(candidate -> availableCourts.containsKey(candidate.id()))
                     .limit(remaining)
-                    .map(candidate -> new Item(CourtResponse.from(availableCourts.get(candidate.id())),
+                    .map(candidate -> new Item(CourtResponse.from(
+                            availableCourts.get(candidate.id()), details.get(candidate.id())),
                             null, candidate.personalized()))
                     .toList();
         }

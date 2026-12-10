@@ -10,6 +10,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import dev.booking.sports.court.api.dto.request.CreateCourtRequest;
 import dev.booking.sports.court.api.dto.request.UpdateCourtRequest;
@@ -33,6 +34,7 @@ public class CourtService {
 
     private final CourtRepository courtRepository;
     private final SportRepository sportRepository;
+    private final CourtCardDetails cardDetails;
 
     @Transactional
     public CourtResponse createCourt(
@@ -89,23 +91,23 @@ public class CourtService {
                 ? null : request.description().trim());
         applyAmenitiesAndRules(court, request.amenities(), request.rules());
 
+        if (request.location() != null) {
+            court.setLatitude(request.location().latitude());
+            court.setLongitude(request.location().longitude());
+        }
         return CourtResponse.forOwner(courtRepository.saveAndFlush(court));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<CourtResponse> searchPublicCourts(
-            String keyword,
-            String city,
-            UUID sportId,
-            int page,
-            int size) {
+            String keyword, String city, UUID sportId, String sportCode, int page, int size) {
 
         if (page < 0 || size < 1 || size > 100) {
             throw new ApiException(CourtErrorCode.INVALID_PAGINATION);
         }
 
         Specification<Court> specification =
-                CourtSpecifications.publicCourts(keyword, city, sportId);
+                CourtSpecifications.publicCourts(keyword, city, sportId, sportCode);
 
         PageRequest pageable = PageRequest.of(
                 page,
@@ -116,9 +118,10 @@ public class CourtService {
                 specification,
                 pageable);
 
+        var details = cardDetails.load(result.map(Court::getId).getContent());
         List<CourtResponse> items = result.getContent()
                 .stream()
-                .map(CourtResponse::from)
+                .map(court -> CourtResponse.from(court, details.get(court.getId())))
                 .toList();
 
         return PageResponse.of(

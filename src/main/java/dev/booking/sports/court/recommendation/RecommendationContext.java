@@ -19,7 +19,13 @@ public record RecommendationContext(
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
         @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime startTime,
         @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime endTime,
-        @DecimalMin("0") @Digits(integer = 13, fraction = 2) BigDecimal maxPrice) {
+        @DecimalMin("0") @Digits(integer = 13, fraction = 2) BigDecimal maxPrice,
+        @Size(max = 30) String sportCode) {
+
+    public RecommendationContext(String city, UUID sportId, LocalDate date,
+            LocalTime startTime, LocalTime endTime, BigDecimal maxPrice) {
+        this(city, sportId, date, startTime, endTime, maxPrice, null);
+    }
 
     void validate() {
         boolean hasTimes = startTime != null || endTime != null;

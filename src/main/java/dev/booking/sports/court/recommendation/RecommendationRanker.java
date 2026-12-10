@@ -1,6 +1,7 @@
 package dev.booking.sports.court.recommendation;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -19,6 +20,7 @@ public class RecommendationRanker {
                 from courts
                 where status = 'ACTIVE'
                   and (cast(:sportId as uuid) is null or sport_id = cast(:sportId as uuid))
+                  and (:sportCode = '' or sport_id = (select id from sports where code = :sportCode))
                   and (:city = '' or court_city_key(city) = court_city_key(:city))
             )
             """;
@@ -105,6 +107,8 @@ public class RecommendationRanker {
     private JdbcClient.StatementSpec params(String sql, RecommendationContext context) {
         return jdbc.sql(sql)
                 .param("sportId", context.sportId())
+                .param("sportCode", context.sportCode() == null ? "" :
+                        context.sportCode().strip().toUpperCase(Locale.ROOT))
                 .param("city", context.city() == null ? "" : context.city().trim());
     }
 }

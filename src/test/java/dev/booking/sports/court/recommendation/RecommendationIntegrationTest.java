@@ -55,19 +55,26 @@ class RecommendationIntegrationTest extends BaseIntegrationTest {
         var marker = UUID.randomUUID().toString().substring(0, 8);
         var courtId = court(owner, "TP. Hồ Chí Minh", BADMINTON, "Sân Đỏ " + marker, "ACTIVE");
         court(owner, "Quận nháp " + marker, BADMINTON, "Sân Đỏ " + marker, "DRAFT");
+        createSchedule(courtId, LocalDate.now(ZONE));
         var mvc = webAppContextSetup(web).apply(springSecurity()).build();
         mvc.perform(get("/api/v1/courts").param("keyword", "SAN   DO " + marker)
-                        .param("city", "Sài Gòn").param("sportId", BADMINTON.toString()))
+                        .param("city", "Sài Gòn").param("sportCode", "badminton"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.pagination.totalElements").value(1))
-                .andExpect(jsonPath("$.data.items[0].id").value(courtId.toString()));
+                .andExpect(jsonPath("$.data.items[0].id").value(courtId.toString()))
+                .andExpect(jsonPath("$.data.items[0].cardDetails.openingTime").value("09:00:00"))
+                .andExpect(jsonPath("$.data.items[0].cardDetails.minPricePerHour").value(100000));
         mvc.perform(get("/api/v1/courts/search").param("keyword", "Sa\u0302n Đỏ " + marker)
-                        .param("city", "HCM"))
+                        .param("city", "HCM").param("sportCode", "BADMINTON"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].court.id").value(courtId.toString()));
         mvc.perform(get("/api/v1/courts").param("keyword", "%").param("city", "HCM"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get("/api/v1/courts").param("keyword", marker).param("sportCode", "UNKNOWN"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get("/api/v1/recommendations/courts").param("sportCode", "UNKNOWN"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
         mvc.perform(get("/api/v1/courts/cities"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", org.hamcrest.Matchers.hasItem("Hồ Chí Minh")))

@@ -1,5 +1,8 @@
 package dev.booking.sports.court.api.dto.response;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,17 +27,28 @@ public record CourtResponse(
         List<String> amenities,
         String rules,
         List<CourtImageResponse> images,
-        String coverImageUrl) {
+        String coverImageUrl,
+        Location location,
+        CardDetails cardDetails) {
+
+    public record Location(double latitude, double longitude) {}
+
+    public record CardDetails(LocalDate date, LocalTime openingTime, LocalTime closingTime,
+                              BigDecimal minPricePerHour, BigDecimal maxPricePerHour) {}
 
     public static CourtResponse from(Court court) {
-        return from(court, false);
+        return from(court, false, null);
+    }
+
+    public static CourtResponse from(Court court, CardDetails cardDetails) {
+        return from(court, false, cardDetails);
     }
 
     public static CourtResponse forOwner(Court court) {
-        return from(court, true);
+        return from(court, true, null);
     }
 
-    private static CourtResponse from(Court court, boolean ownerView) {
+    private static CourtResponse from(Court court, boolean ownerView, CardDetails cardDetails) {
         List<CourtImageResponse> gallery = court.getImages().stream()
                 .map(image -> ownerView
                         ? CourtImageResponse.forOwner(image)
@@ -59,6 +73,8 @@ public record CourtResponse(
                         .filter(CourtImageResponse::cover)
                         .findFirst()
                         .map(CourtImageResponse::url)
-                        .orElse(null));
+                        .orElse(null),
+                court.getLatitude() == null ? null : new Location(court.getLatitude(), court.getLongitude()),
+                cardDetails);
     }
 }

@@ -3,6 +3,7 @@ package dev.booking.sports.court.api.dto.request;
 import java.util.List;
 import java.util.UUID;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -18,5 +19,6 @@ public record UpdateCourtRequest(
         String description,
         @Size(max = 30)
         List<@NotBlank @Size(max = 100) String> amenities,
-        @Size(max = 5000) String rules) {
+        @Size(max = 5000) String rules,
+        @Valid CourtLocationRequest location) {
 }
