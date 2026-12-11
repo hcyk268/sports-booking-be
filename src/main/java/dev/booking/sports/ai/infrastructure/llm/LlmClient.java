@@ -104,6 +104,9 @@ public final class LlmClient {
             response = client.prompt(prompt).toolCallbacks(List.copyOf(tools))
                     .toolContext(Map.copyOf(context)).call().chatResponse();
         }
+        catch (ApiException exception) {
+            throw exception;
+        }
         catch (RuntimeException exception) {
             // Provider exceptions can contain credentials, prompts or response bodies.
             throw new ApiException(LlmErrorCode.LLM_UPSTREAM_ERROR);

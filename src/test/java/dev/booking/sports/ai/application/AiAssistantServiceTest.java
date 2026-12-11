@@ -26,6 +26,10 @@ import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.core.io.ClassPathResource;
 
 import dev.booking.sports.ai.infrastructure.llm.LlmClient;
+import dev.booking.sports.ai.application.context.AiContextBuilder;
+import dev.booking.sports.ai.application.context.AiTokenBudget;
+import dev.booking.sports.ai.config.AiContextProperties;
+import org.springframework.ai.tokenizer.JTokkitTokenCountEstimator;
 import dev.booking.sports.ai.tools.AiToolRegistry;
 
 class AiAssistantServiceTest {
@@ -41,7 +45,7 @@ class AiAssistantServiceTest {
         var prompt = prompt();
         when(llm.chat(anyList(), anyList(), anyMap())).thenReturn("Câu trả lời");
 
-        var service = new AiAssistantService(llm, prompt, registry());
+        var service = new AiAssistantService(llm, builder(prompt), registry());
         assertThat(service.chat(message)).isEqualTo("Câu trả lời");
 
         @SuppressWarnings("unchecked")
@@ -59,7 +63,7 @@ class AiAssistantServiceTest {
     void doesNotRetainOtherUsersMessages() throws Exception {
         var llm = mock(LlmClient.class);
         when(llm.chat(anyList(), anyList(), anyMap())).thenReturn("Answer");
-        var service = new AiAssistantService(llm, prompt(), registry());
+        var service = new AiAssistantService(llm, builder(prompt()), registry());
         service.chat("user-one-private-message");
         service.chat("user-two-private-message");
 
@@ -76,7 +80,7 @@ class AiAssistantServiceTest {
     @Test
     void rejectsEmptyInputBeforeCallingTheModel() throws Exception {
         var llm = mock(LlmClient.class);
-        var service = new AiAssistantService(llm, prompt(), registry());
+        var service = new AiAssistantService(llm, builder(prompt()), registry());
         assertThatThrownBy(() -> service.chat(" \n")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.chat(null)).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(llm);
@@ -85,6 +89,11 @@ class AiAssistantServiceTest {
     private AiSystemPrompt prompt() throws Exception {
         return new AiSystemPrompt(new ClassPathResource("prompts/ai/sports-booking-system.txt"),
                 Clock.fixed(Instant.parse("2026-12-10T18:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh")));
+    }
+
+    private AiContextBuilder builder(AiSystemPrompt prompt) {
+        return new AiContextBuilder(prompt, new AiTokenBudget(new AiContextProperties(
+                32768, 2048, 20000, 200), new JTokkitTokenCountEstimator()));
     }
 
     private AiToolRegistry registry() {

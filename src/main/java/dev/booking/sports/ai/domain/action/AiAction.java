@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import org.springframework.util.Assert;
 
+import dev.booking.sports.ai.domain.conversation.AiChatRun;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -23,6 +24,12 @@ public class AiAction {
 
     @Column(name = "customer_id", nullable = false, updatable = false)
     private UUID customerId;
+
+    @Column(name = "conversation_id", updatable = false)
+    private UUID conversationId;
+
+    @Column(name = "run_id", updatable = false)
+    private UUID runId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "action_type", nullable = false, length = 40, updatable = false)
@@ -59,6 +66,16 @@ public class AiAction {
         action.createdAt = now;
         action.expiresAt = expiry;
         return action;
+    }
+
+    public void linkToRun(AiChatRun run) {
+        Assert.state(id == null, "Link the action before persisting it");
+        Assert.state(runId == null, "Action already belongs to a run");
+        Assert.notNull(run, "Run is required");
+        Assert.notNull(run.getId(), "Run must be persisted first");
+        run.requireRunning();
+        conversationId = run.getConversationId();
+        runId = run.getId();
     }
 
     public enum Type { CREATE_BOOKING, CANCEL_BOOKING, PAYMENT_CHECKOUT }

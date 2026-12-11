@@ -11,6 +11,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.core.io.ClassPathResource;
 
 import dev.booking.sports.ai.application.AiSystemPrompt;
+import dev.booking.sports.ai.application.context.AiContextBuilder;
+import dev.booking.sports.ai.application.context.AiTokenBudget;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AiActionProperties.class)
@@ -18,6 +20,11 @@ public class AiConfiguration {
 
     @Bean("aiActionClock")
     Clock aiActionClock() { return Clock.systemUTC(); }
+
+    @Bean
+    AiContextBuilder aiContextBuilder(AiSystemPrompt systemPrompt, AiTokenBudget budget) {
+        return new AiContextBuilder(systemPrompt, budget);
+    }
 
     @Bean
     AiSystemPrompt aiSystemPrompt(@Value("${app.ai.zone-id:Asia/Ho_Chi_Minh}") String zoneId)

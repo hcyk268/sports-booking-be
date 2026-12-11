@@ -7,8 +7,9 @@ OpenAI or a compatible provider. Its public Java contract is
 `LlmClient` are internal to `ai.infrastructure.llm`.
 
 This is a stateless Java API with seven query tools, three preparation tools and a bounded
-model/tool loop within each call. HTTP chat endpoints, persistent conversation
-storage, RAG and booking mutations are not implemented by this module yet.
+model/tool loop within each call. Conversation entities and repositories are
+available; HTTP chat endpoints, automatic conversation persistence in the model
+loop, RAG and booking mutations are not implemented by this module yet.
 The selected model must support OpenAI-style function calling to use these tools.
 See [AI tools](ai-tools.md) for contracts, ownership, input rules and verification.
 
@@ -42,8 +43,9 @@ beans does not contact the provider. HTTP resources close with the Spring contex
 The timeout applies to individual provider requests. `LLM_MAX_RETRIES` is the number
 of additional attempts after the first; it defaults to zero. If retries are enabled,
 the total operation can take longer than one timeout and a repeated generation can
-incur another charge. No temperature or token-limit parameter is forced globally;
-configure model-specific options per prompt when needed.
+incur another charge. Temperature is not forced globally. The context budget
+supplies an output token cap unless the request already has a smaller `maxTokens`
+or `maxCompletionTokens` value.
 
 ## Public Java API
 
@@ -76,7 +78,8 @@ local date and `AI_ZONE_ID` on each request. Configure that zone to match the bo
 business timezone. Missing/blank instructions or an invalid timezone fail startup.
 Redeploy/restart after changing the prompt resource.
 
-Every `AiAssistant.chat` call sends a new `SystemMessage` followed by a `UserMessage`.
+Every `AiAssistant.chat` call uses `AiContextBuilder` and sends a fresh
+`SystemMessage` followed by a `UserMessage`.
 User text is not interpolated into the instructions. This keeps roles distinct;
 it does not guarantee that a model obeys every instruction. Read authorization is
 enforced by tool registration and owning-module services; future mutation tools
@@ -95,8 +98,109 @@ For advanced Spring AI features inside the module, the enabled configuration exp
 ambiguity if other models are added. Each invocation must create its own request;
 do not share mutable prompt builders or store user messages on singleton services.
 Neither `AiAssistant` nor the underlying client remembers previous requests.
-Conversation ownership, history and workflow/action state must be implemented
-explicitly before supporting multi-turn interactions.
+The conversation persistence foundation is described below. Ownership checks,
+history loading and run orchestration must be connected to the chat application
+service before multi-turn HTTP interactions are supported.
+
+## Context assembly and token budget
+
+`AiContextBuilder` assembles model messages without database access or mutable
+conversation state on the singleton. The existing stateless assistant uses
+`build(message, callbacks)`; the conversation overload accepts an already-owned
+`AiConversation`, an optional `AiContextSnapshot`, complete finished history turns,
+the new input and the selected callbacks. Loading these values and checking the
+authenticated owner's access remain responsibilities of later run orchestration.
+
+The order is current system instructions/time, reference data containing state
+and summary, history after the snapshot boundary, then the new user message.
+Reference data is a separate user message, not elevated into system instructions.
+History from another conversation, duplicate sequence numbers, partial turns,
+orphan tool results and unresolved tool calls are rejected. Persist assistant tool
+calls in `metadata.toolCalls` with `id`, `name`, JSON-string `arguments` and optional
+`type: function`; replay preserves IDs and derives result names from those calls.
+
+Defaults, configurable through `app.ai.context` or the environment:
+
+| Environment variable | Default | Meaning |
+| --- | --- | --- |
+| `AI_CONTEXT_WINDOW` | 32768 | Estimated total model context capacity |
+| `AI_OUTPUT_RESERVE` | 2048 | Reserved output and default output token cap |
+| `AI_COMPACTION_THRESHOLD` | 20000 | Soft threshold setting `compactionRecommended` |
+| `AI_MAX_HISTORY_MESSAGES` | 200 | Maximum uncovered history rows accepted by the builder |
+
+The builder and every model round share the input budget
+`contextWindow - outputReserve - 512` (30208 by default). The 512-token safety
+margin is fixed internally; tool rounds use the same budget without a separate
+reserve. Estimates include message
+content, protocol overhead, assistant tool calls, tool result bodies, tool
+definitions and native response schemas. Backend-only `ToolContext` values are
+never serialized or counted. Snapshot token estimates are recalculated.
+
+The estimator is Spring AI's `JTokkitTokenCountEstimator` with its default
+`CL100K_BASE` encoding. Context capacity must match the chosen provider/model.
+These are estimates, not provider tokenizer guarantees; compare actual usage
+when changing models. Encoding is no longer an environment setting.
+
+`AiContextBudgetAdvisor` runs inside the tool loop before every upstream request,
+including the stream path. It supplies `max_tokens` when neither output-limit
+option was provided, preserves a smaller explicit limit, and refuses limits above
+the configured reserve. An oversized tool result stops the next model request.
+
+Oversized required input/state/summary produces `LLM_CONTEXT_LIMIT` (413). If
+uncovered history cannot fit or exceeds its row limit, the builder produces
+`LLM_CONTEXT_COMPACTION_REQUIRED` (409). It never silently drops history or cuts a
+tool-call/result group. Summarization and history retrieval are not implemented at
+this stage; their next step is to rebuild the context after compaction.
+
+## Conversation persistence
+
+Migration `V34__ai_conversation_persistence.sql` adds four JPA-backed tables:
+
+| Entity | Purpose |
+| --- | --- |
+| `AiConversation` | Verified owner UUID, generic JSONB state, message sequence counter and optimistic version |
+| `AiChatRun` | One input attempt: client message UUID, server request hash, run status, timestamps, safe error code and optimistic version |
+| `AiMessage` | Append-only user/assistant/tool history with a conversation-wide sequence, run ID and JSONB metadata |
+| `AiContextSnapshot` | Latest summary, covered-through message sequence, estimated summary tokens and optimistic version |
+
+`conversationId` identifies a conversation; `runId` identifies one turn within it.
+User input and assistant text live in `AiMessage`, run status in `AiChatRun`, and
+verified proposals in `AiAction`. A run's output can be reconstructed from its
+messages, status and action proposals without storing a second copy of the reply.
+
+Database invariants:
+
+- `(conversation_id, client_message_id)` is unique. The application must look up
+  an existing run and compare its server-generated SHA-256 request hash before
+  treating a retry as the same input.
+- A partial unique index permits at most one `PENDING` or `RUNNING` run per
+  conversation, including across application instances.
+- Message sequences are unique per conversation, and each run has at most one
+  user input message. History queries support recent pages and messages after a
+  summary boundary.
+- Composite foreign keys keep messages and action proposals in their run's
+  conversation. Linked action customers must match the conversation owner.
+- One context snapshot exists per conversation. Its boundary references a real
+  message in that conversation; replacement cannot move backwards, and stale
+  versions cannot overwrite a newer summary. Summarization never removes history.
+
+`AiConversationRepository.findOwnedForUpdate` locks only an owned conversation.
+Reserve a message sequence and insert its message in the same short transaction.
+Release that transaction before waiting for the LLM. State/snapshot updates use
+optimistic locking; the application must select completed turn boundaries when
+building summaries and handle failures by finishing the active run.
+
+Assistant metadata can preserve structured tool calls without text; tool result
+messages retain `toolCallId`. Persist and replay complete tool-call/result groups
+when orchestration is implemented. The current plain `AiAssistant.chat` service
+does not automatically populate these tables or reconstruct model messages yet.
+
+`AiAction.linkToRun` attaches a new proposal before it is saved. Existing standalone
+proposal tools remain usable with null conversation/run references; passing the
+verified run through those tools is part of the later chat orchestration step.
+These repositories are internal persistence APIs. Use the authenticated actor
+for owned lookups and validate conversation access before reading its messages or
+snapshot; do not expose entities or accept a model-selected owner UUID.
 
 ## Structured output contracts
 

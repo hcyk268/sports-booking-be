@@ -20,6 +20,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.ai.tokenizer.JTokkitTokenCountEstimator;
+import org.springframework.ai.util.json.schema.JsonSchemaGenerator;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -28,6 +32,8 @@ import org.springframework.boot.validation.autoconfigure.ValidationAutoConfigura
 import com.sun.net.httpserver.HttpServer;
 
 import dev.booking.sports.ai.application.AiAssistantService;
+import dev.booking.sports.ai.application.context.AiTokenBudget;
+import dev.booking.sports.ai.config.AiContextProperties;
 import dev.booking.sports.ai.tools.AiToolRegistry;
 import dev.booking.sports.ai.AiTestToolsConfiguration;
 import dev.booking.sports.ai.config.AiConfiguration;
@@ -109,9 +115,80 @@ class LlmClientTest {
             assertThat(request.authorization()).isEqualTo("Bearer test-api-key");
             var body = JsonMapper.builder().build().readTree(request.body());
             assertThat(body.path("model").asText()).isEqualTo("test-model");
+            assertThat(body.path("max_tokens").intValue()).isEqualTo(2048);
             assertThat(body.path("messages").size()).isEqualTo(2);
             assertThat(body.path("messages").get(0).path("role").asText()).isEqualTo("system");
             assertThat(body.path("messages").get(1).path("content").asText()).isEqualTo("Xin chào");
+        });
+    }
+
+    @Test
+    void outputCapsAndOversizedRequestsAreEnforcedBeforeHttp() {
+        runner().withPropertyValues("app.ai.context.context-window=2048", "app.ai.context.output-reserve=128",
+                "app.ai.context.compaction-threshold=1200").run(context -> {
+            var client = context.getBean(LlmClient.class);
+            assertThat(client.chat("Hi")).isEqualTo("Xin chào");
+            var body = JsonMapper.builder().build().readTree(requests.element().body());
+            assertThat(body.path("max_tokens").intValue()).isEqualTo(128);
+            assertThatThrownBy(() -> client.chat("private-oversized-input ".repeat(5000)))
+                    .isInstanceOfSatisfying(ApiException.class, error -> {
+                        assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_CONTEXT_LIMIT);
+                        assertThat(error.getMessage()).doesNotContain("private-oversized-input");
+                        assertThat(error.getCause()).isNull();
+                    });
+            assertThatThrownBy(() -> client.call(new Prompt("Hi", OpenAiChatOptions.builder().maxTokens(129).build())))
+                    .isInstanceOfSatisfying(ApiException.class,
+                            error -> assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_CONTEXT_LIMIT));
+            assertThat(requests).hasSize(1);
+
+            client.call(new Prompt("Hi", OpenAiChatOptions.builder().maxCompletionTokens(64).build()));
+            var completion = JsonMapper.builder().build().readTree(requests.stream().toList().get(1).body());
+            assertThat(completion.path("max_completion_tokens").intValue()).isEqualTo(64);
+            assertThat(completion.has("max_tokens")).isFalse();
+        });
+    }
+
+    @Test
+    void countsNativeResponseSchemaButNeverCountsOrSendsPrivateToolContext() {
+        var estimator = new JTokkitTokenCountEstimator();
+        var properties = new AiContextProperties(32768, 2048, 20000, 200);
+        var probe = new AiTokenBudget(properties, estimator);
+        var prompt = new Prompt(List.<Message>of(new SystemMessage("Server policy"), new UserMessage("Hi")));
+        var schema = JsonSchemaGenerator.generateForType(StructuredReply.class);
+        int inputLimit = (int) probe.estimate(prompt.getInstructions(), List.of(), null).totalInputTokens()
+                + estimator.estimate(schema) / 2;
+        runner().withPropertyValues("app.ai.context.context-window=" + (inputLimit + 544),
+                "app.ai.context.output-reserve=32", "app.ai.context.compaction-threshold=" + inputLimit).run(context -> {
+            var client = context.getBean(LlmClient.class);
+            client.call(prompt, List.of(), java.util.Map.of("verifiedActor", "private-actor-context ".repeat(5000)));
+            assertThat(requests).hasSize(1);
+            assertThat(requests.element().body()).doesNotContain("verifiedActor", "private-actor-context");
+            assertThatThrownBy(() -> client.callStructured(prompt, StructuredReply.class))
+                    .isInstanceOfSatisfying(ApiException.class,
+                            error -> assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_CONTEXT_LIMIT));
+            assertThat(requests).hasSize(1);
+        });
+    }
+
+    @Test
+    void blocksTheNextModelRoundWhenAToolResultExceedsTheBudget() {
+        responseForRequest = request -> toolCall("getSearchOptions", "{}");
+        assistantRunner().withPropertyValues("app.ai.context.context-window=2048", "app.ai.context.output-reserve=128",
+                "app.ai.context.compaction-threshold=1200").run(context -> {
+            var courts = context.getBean(CourtDiscoveryFacade.class);
+            when(courts.getSearchOptions()).thenReturn(new CourtDiscoveryFacade.SearchOptions(
+                    List.of(), List.of("private-large-tool-result ".repeat(5000))));
+            var selection = context.getBean(AiToolRegistry.class).forCurrentActor();
+            var onlySearchOptions = selection.callbacks().stream()
+                    .filter(tool -> tool.getToolDefinition().name().equals("getSearchOptions")).toList();
+            assertThatThrownBy(() -> context.getBean(LlmClient.class).call(new Prompt("Tìm môn thể thao"),
+                    onlySearchOptions, selection.context()))
+                    .isInstanceOfSatisfying(ApiException.class, error -> {
+                        assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_CONTEXT_LIMIT);
+                        assertThat(error.getMessage()).doesNotContain("private-large-tool-result");
+                    });
+            verify(courts, times(1)).getSearchOptions();
+            assertThat(requests).hasSize(1);
         });
     }
 

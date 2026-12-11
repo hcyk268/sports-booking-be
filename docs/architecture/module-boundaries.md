@@ -69,6 +69,10 @@ named interfaces. The prompt, bindings and LLM configuration are internal to AI;
 no reservation, payment mutation or cancellation tools are registered. Preparation
 only stores proposal payloads and expiry in `ai_action_proposals`; confirmation and
 execution are deferred.
+AI also owns conversation, run, message and context-snapshot persistence. Ownership
+uses identity UUIDs without importing identity entities. Composite database foreign
+keys keep run/message/proposal references consistent; repositories remain internal
+to AI. Chat orchestration and HTTP transport are separate later steps.
 See the [AI guide](../guides/llm.md) for prompt policy and configuration.
 
 ### Notifications and email

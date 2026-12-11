@@ -16,13 +16,34 @@ import org.springframework.ai.openai.http.okhttp.SpringAiOpenAiHttpClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.ai.tokenizer.TokenCountEstimator;
+import org.springframework.ai.tokenizer.JTokkitTokenCountEstimator;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import dev.booking.sports.ai.application.context.AiTokenBudget;
+import dev.booking.sports.ai.config.AiContextProperties;
 
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(LlmProperties.class)
+@EnableConfigurationProperties({LlmProperties.class, AiContextProperties.class})
 public class LlmConfiguration {
+
+    @Bean
+    @ConditionalOnMissingBean(TokenCountEstimator.class)
+    TokenCountEstimator aiTokenCountEstimator() {
+        return new JTokkitTokenCountEstimator();
+    }
+
+    @Bean
+    AiTokenBudget aiTokenBudget(AiContextProperties properties, TokenCountEstimator estimator) {
+        return new AiTokenBudget(properties, estimator);
+    }
+
+    @Bean
+    AiContextBudgetAdvisor aiContextBudgetAdvisor(AiTokenBudget budget) {
+        return new AiContextBudgetAdvisor(budget);
+    }
 
     @Bean
     LlmClient llmClient(@Qualifier("llmChatClient") ObjectProvider<ChatClient> chatClients, Validator validator) {
@@ -72,8 +93,8 @@ public class LlmConfiguration {
 
         @Bean
         ChatClient llmChatClient(@Qualifier("llmChatModel") OpenAiChatModel model,
-                @Qualifier("llmToolCallingManager") ToolCallingManager manager) {
-            return ChatClient.builder(model).defaultAdvisors(ToolCallingAdvisor.builder()
+                @Qualifier("llmToolCallingManager") ToolCallingManager manager, AiContextBudgetAdvisor budgetAdvisor) {
+            return ChatClient.builder(model).defaultAdvisors(budgetAdvisor, ToolCallingAdvisor.builder()
                     .toolCallingManager(manager).build()).build();
         }
     }
