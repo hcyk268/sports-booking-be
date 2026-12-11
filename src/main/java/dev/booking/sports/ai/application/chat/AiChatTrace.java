@@ -4,22 +4,29 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.Consumer;
 
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import dev.booking.sports.shared.exception.ApiException;
+import dev.booking.sports.ai.api.dto.AiChatEvent;
 
 /** One instance per run; no thread-local or mutable conversation data on shared model beans. */
 public final class AiChatTrace {
     public static final String KEY = "aiChatTrace";
     private final AiChatRunContext scope;
     private final AiChatStore store;
+    private final Consumer<AiChatEvent> events;
     private final LinkedHashMap<String, AssistantMessage.ToolCall> pending = new LinkedHashMap<>();
     private final HashSet<String> seen = new HashSet<>();
 
-    public AiChatTrace(AiChatRunContext scope, AiChatStore store) { this.scope = scope; this.store = store; }
+    public AiChatTrace(AiChatRunContext scope, AiChatStore store) { this(scope, store, event -> { }); }
+
+    public AiChatTrace(AiChatRunContext scope, AiChatStore store, Consumer<AiChatEvent> events) {
+        this.scope = scope; this.store = store; this.events = events;
+    }
 
     public synchronized void assistant(ChatResponse response) {
         if (response == null || response.getResults().isEmpty()) return;
@@ -33,6 +40,9 @@ public final class AiChatTrace {
             pending.put(call.id(), call);
         }
         store.appendToolCalls(scope, assistant);
+        for (var call : assistant.getToolCalls()) {
+            events.accept(AiChatEvent.tool("tool.requested", scope, call.id(), call.name()));
+        }
     }
 
     public synchronized void results(List<Message> instructions) {
@@ -58,6 +68,9 @@ public final class AiChatTrace {
         }
         require(received.equals(pending.keySet()));
         store.appendToolResults(scope, results);
+        for (var result : results) {
+            events.accept(AiChatEvent.tool("tool.completed", scope, result.id(), result.name()));
+        }
         pending.clear();
     }
 

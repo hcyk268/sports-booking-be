@@ -1,10 +1,11 @@
 # AI query and preparation tools
 
 `AiAssistant.chat(message)` and the internal persisted `AiChatService` register
-tools per request and let Spring AI execute a bounded model/tool loop. There is no
-HTTP chat endpoint or business mutation action yet.
-Three preparation tools additionally persist proposals only; confirmation APIs and
-execution are deferred to a later step.
+tools per request and let Spring AI execute a bounded model/tool loop. Authenticated
+[REST/SSE adapters](../api/modules/ai-api.md) expose chat and public tool progress.
+Three preparation tools persist proposals only. Separate authenticated human
+confirmation/rejection APIs execute the approved operations; they are not tools
+available to the model.
 
 ## Authentication and boundaries
 
@@ -48,7 +49,8 @@ Preparation persists the `AiAction` JPA entity through `AiActionRepository` in
 `ai_action_proposals` (migration V32, status added in V33): verified customer,
 operation type, status, server-generated payload, creation time and expiry. `AI_ACTION_TTL`
 defaults to 5 minutes, capped by slot start or payment deadline where applicable.
-The returned `PENDING_CONFIRMATION` metadata has no confirmation/execution API yet.
+The returned `PENDING_CONFIRMATION` metadata is resolved through the
+[human confirmation API](../api/modules/ai-api.md#human-confirmation-of-actions).
 Responses use `AiActionResponse<T>` with the proposal data in `data`; the three
 preparation tools currently supply `AiActionSummary` as that data type.
 Stored payloads use `AiActionPayload<T>` with `schemaVersion: 2` and `data`

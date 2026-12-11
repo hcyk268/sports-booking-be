@@ -48,6 +48,19 @@ public class AiAction {
     @Column(name = "expires_at", nullable = false, updatable = false)
     private Instant expiresAt;
 
+    @Column(name = "resolved_at")
+    private Instant resolvedAt;
+
+    @Column(name = "result_payload", columnDefinition = "text")
+    private String resultPayload;
+
+    @Column(name = "error_code", length = 100)
+    private String errorCode;
+
+    @Version
+    @Column(nullable = false)
+    private Long version;
+
     public static AiAction prepare(UUID customerId, Type type, String payload, Instant now, Instant expiry) {
         Assert.notNull(customerId, "customer is required");
         Assert.notNull(type, "Action type is required");
@@ -79,5 +92,26 @@ public class AiAction {
     }
 
     public enum Type { CREATE_BOOKING, CANCEL_BOOKING, PAYMENT_CHECKOUT }
-    public enum Status { PENDING_CONFIRMATION }
+    public enum Status { PENDING_CONFIRMATION, EXECUTED, REJECTED, EXPIRED, STALE, FAILED }
+
+    public boolean expired(Instant now) { return !now.isBefore(expiresAt); }
+
+    public void resolve(Status target, String result, String code, Instant now) {
+        Assert.state(status == Status.PENDING_CONFIRMATION, "Action has already been resolved");
+        Assert.isTrue(target != null && target != Status.PENDING_CONFIRMATION, "A terminal status is required");
+        Assert.notNull(now, "Resolution time is required");
+        now = now.truncatedTo(ChronoUnit.MICROS);
+        Assert.isTrue(!now.isBefore(createdAt), "Action cannot resolve before creation");
+        if (target == Status.EXECUTED) {
+            Assert.isTrue(now.isBefore(expiresAt), "Expired action cannot execute");
+            Assert.hasText(result, "Execution result is required");
+            Assert.isNull(code, "Executed action has no error");
+        }
+        else {
+            Assert.isNull(result, "Only an executed action has a result");
+            if (target == Status.REJECTED) Assert.isNull(code, "Rejected action has no error");
+            else Assert.isTrue(code != null && code.matches("[A-Z][A-Z0-9_]{0,99}"), "A safe error code is required");
+        }
+        status = target; resultPayload = result; errorCode = code; resolvedAt = now;
+    }
 }

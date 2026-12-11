@@ -7,11 +7,16 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 
-/** Customer-scoped read-only quotations for preparation tools. */
+/** Customer-scoped quotations and explicitly confirmed operations. Mutation callers must own a transaction. */
 public interface BookingActionFacade {
     BookingQuote quoteBooking(UUID customerId, UUID courtId, List<Selection> slots);
     OwnedBooking quoteCancellation(UUID customerId, UUID bookingId);
     OwnedBooking getOwnedBooking(UUID customerId, UUID bookingId);
+    BookingResult createConfirmed(UUID customerId, String idempotencyKey, BookingQuote expected);
+    BookingResult cancelConfirmed(UUID customerId, OwnedBooking expected, String reason);
+
+    record BookingResult(UUID bookingId, String bookingCode, String status, BigDecimal totalAmount,
+                         String currency, Instant holdExpiresAt) { }
 
     record Selection(LocalDate date, LocalTime startTime, LocalTime endTime) { }
     record QuotedSlot(LocalDate date, LocalTime startTime, LocalTime endTime, BigDecimal amount) { }

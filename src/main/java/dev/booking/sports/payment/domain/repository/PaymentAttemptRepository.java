@@ -26,6 +26,10 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
 
     Optional<PaymentAttempt> findFirstByPaymentIdOrderByAttemptNumberDesc(UUID paymentId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from PaymentAttempt a where a.id = :id")
+    Optional<PaymentAttempt> findByIdForUpdate(@Param("id") UUID id);
+
     @Query("select a.paymentId from PaymentAttempt a where a.provider = dev.booking.sports.payment.domain.enums.PaymentProvider.SEPAY and a.environment = :environment and a.merchantId = :merchant and a.invoiceNumber = :invoice")
     Optional<UUID> findPaymentIdByInvoice(@Param("environment") PaymentEnvironment environment,
             @Param("merchant") String merchant, @Param("invoice") String invoice);

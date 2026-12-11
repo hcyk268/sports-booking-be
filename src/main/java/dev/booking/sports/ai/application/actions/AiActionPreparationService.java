@@ -1,5 +1,7 @@
 package dev.booking.sports.ai.application.actions;
 
+import static dev.booking.sports.ai.application.actions.AiActionData.*;
+
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -108,13 +110,6 @@ public class AiActionPreparationService {
         }
         return codec.response(actions.save(action), data);
     }
-
-    private record BookingData(AiActionSummary summary, BookingActionFacade.BookingQuote bookingQuote) { }
-
-    private record CancellationData(AiActionSummary summary, BookingActionFacade.OwnedBooking cancellationBooking,
-                                    String cancellationReason) { }
-
-    private record CheckoutData(AiActionSummary summary, PaymentActionFacade.CheckoutQuote checkoutQuote) { }
 
     private AiActionSummary summary(BookingActionFacade.OwnedBooking booking, String method, String mode, String reason, String notice) {
         var zone = ZoneId.of(booking.zoneId());

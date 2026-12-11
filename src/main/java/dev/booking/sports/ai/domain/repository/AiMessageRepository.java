@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -24,6 +25,16 @@ public interface AiMessageRepository extends JpaRepository<AiMessage, UUID> {
     Optional<AiMessage> findFirstByRunIdOrderBySequenceNumberDesc(UUID runId);
 
     Optional<AiMessage> findByConversationIdAndSequenceNumber(UUID conversationId, long sequenceNumber);
+
+    @Query(value = """
+            select * from ai_messages where conversation_id = :conversationId
+              and (role = 'USER' or (role = 'ASSISTANT' and not jsonb_exists(metadata, 'toolCalls')))
+            order by sequence_number desc
+            """, countQuery = """
+            select count(*) from ai_messages where conversation_id = :conversationId
+              and (role = 'USER' or (role = 'ASSISTANT' and not jsonb_exists(metadata, 'toolCalls')))
+            """, nativeQuery = true)
+    Page<AiMessage> findTranscript(@Param("conversationId") UUID conversationId, Pageable pageable);
 
     @Query("""
             select m from AiMessage m, AiChatRun r

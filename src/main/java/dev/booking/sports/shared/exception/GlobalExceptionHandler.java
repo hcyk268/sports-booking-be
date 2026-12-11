@@ -90,7 +90,7 @@ public class GlobalExceptionHandler {
 				"Request validation failed",
 				request.getRequestURI(),
 				fieldErrors);
-		return ResponseEntity.badRequest().body(body);
+		return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_JSON).body(body);
 	}
 
 	@ExceptionHandler(ConstraintViolationException.class)
@@ -111,7 +111,7 @@ public class GlobalExceptionHandler {
 				"Request validation failed",
 				request.getRequestURI(),
 				fieldErrors.isEmpty() ? null : fieldErrors);
-		return ResponseEntity.badRequest().body(body);
+		return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_JSON).body(body);
 	}
 
 	@ExceptionHandler(HttpMessageNotReadableException.class)
@@ -126,7 +126,7 @@ public class GlobalExceptionHandler {
 				"Malformed JSON request or invalid payload format",
 				request.getRequestURI(),
 				null);
-		return ResponseEntity.badRequest().body(body);
+		return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_JSON).body(body);
 	}
 
 	@ExceptionHandler(MethodArgumentTypeMismatchException.class)

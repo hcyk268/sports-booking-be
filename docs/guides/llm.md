@@ -8,8 +8,9 @@ OpenAI or a compatible provider. Its public Java contract is
 
 The module provides a stateless public Java API and an internal `AiChatService`
 with persisted conversations, seven query tools, three preparation tools and a
-bounded model/tool loop. HTTP chat endpoints, RAG and booking mutations are not
-implemented by this module yet.
+bounded model/tool loop. Authenticated REST and SSE adapters support a future
+widget. Human confirmation APIs execute approved booking/cancellation/checkout
+proposals; the model only has preparation tools. RAG is not implemented yet.
 The selected model must support OpenAI-style function calling to use these tools.
 See [AI tools](ai-tools.md) for contracts, ownership, input rules and verification.
 
@@ -82,8 +83,8 @@ Every `AiAssistant.chat` call uses `AiContextBuilder` and sends a fresh
 `SystemMessage` followed by a `UserMessage`.
 User text is not interpolated into the instructions. This keeps roles distinct;
 it does not guarantee that a model obeys every instruction. Read authorization is
-enforced by tool registration and owning-module services; future mutation tools
-must additionally enforce action confirmation in backend code.
+enforced by tool registration and owning-module services. Mutation execution is
+behind authenticated action confirmation endpoints, not registered as model tools.
 
 ## Internal LLM integration
 
@@ -99,7 +100,7 @@ ambiguity if other models are added. Each invocation must create its own request
 do not share mutable prompt builders or store user messages on singleton services.
 Neither `AiAssistant` nor the underlying client remembers previous requests.
 `AiChatService` supplies persisted history explicitly for multi-turn interactions;
-it is an internal application service ready for a later HTTP adapter.
+it is used by the REST/SSE adapters described in the [AI HTTP API](../api/modules/ai-api.md).
 
 ## Persisted chat application service
 
@@ -142,8 +143,16 @@ is running returns `RUNNING`; a different message in that conversation is reject
 with `AI_CHAT_BUSY`. A failed run is not automatically re-executed; use a new client
 message UUID for a new attempt.
 
-This step does not add HTTP/SSE transport, abandoned-run
-recovery after process failure, or action confirmation/execution.
+REST chat, owned conversation/transcript/run queries and a POST SSE adapter are
+available. SSE sends tool progress and a final result, without streaming model
+tokens. `prepare` captures authentication before its asynchronous worker calls
+`execute`. Disconnecting stops delivery while the run continues to persistence.
+See the [AI HTTP API](../api/modules/ai-api.md) for events and reconnect behavior.
+Action confirmation/rejection APIs resolve pending proposals with owner/expiry and
+fresh quotation checks, persist public receipts atomically with business writes,
+and update `lastActionOutcome` for the next turn. See the
+[human confirmation contract](../api/modules/ai-api.md#human-confirmation-of-actions).
+Abandoned-run recovery remains a separate step.
 
 ## Context assembly and token budget
 
@@ -334,8 +343,8 @@ uses `AiConversationSummarizer.Summary`. State extraction can define its own
 contract. `AiAssistant.chat` continues to return plain text.
 
 Tool query results and `AiActionResponse<T>` are backend-produced data, not
-model-generated output. Send those verified values to the widget directly when
-the chat transport is implemented. Output format validation does not establish
+model-generated output. The chat HTTP adapters return verified proposals to the
+widget. Output format validation does not establish
 data ownership, business correctness or authorization to execute an action.
 
 ## Errors and verification

@@ -155,6 +155,12 @@ public class AiChatStore {
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public AiChatResponse read(AiChatRunContext scope) { return response(ownedRun(scope), scope.ownerId()); }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public AiChatResponse readOwned(UUID runId, UUID ownerId) {
+        var run = runs.findOwnedById(runId, ownerId).orElseThrow(() -> new ApiException(AiChatErrorCode.AI_CHAT_NOT_FOUND));
+        return response(run, ownerId);
+    }
+
     private AiConversation lock(AiChatRunContext scope) {
         return conversations.findOwnedForUpdate(scope.conversationId(), scope.ownerId())
                 .orElseThrow(() -> new ApiException(AiChatErrorCode.AI_CHAT_NOT_FOUND));
@@ -170,7 +176,10 @@ public class AiChatStore {
         var proposals = actions.findByRunIdAndCustomerIdOrderByCreatedAtAscIdAsc(scope.runId(), scope.ownerId());
         if (!proposals.isEmpty()) {
             var state = new LinkedHashMap<>(conversation.getState());
-            state.put("pendingActionIds", proposals.stream().map(action -> action.getId().toString()).toList());
+            state.put("pendingActionIds", proposals.stream()
+                    .filter(action -> action.getStatus() == dev.booking.sports.ai.domain.action.AiAction.Status.PENDING_CONFIRMATION
+                            && !action.expired(clock.instant()))
+                    .map(action -> action.getId().toString()).toList());
             conversation.replaceState(state);
         }
     }

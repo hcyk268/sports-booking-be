@@ -32,8 +32,8 @@ Cross-module identifiers are UUID values rather than JPA entity relationships.
 | `identity :: api` | `EmailRecipientDirectory`, `StreamSessionVerifier`, `CurrentActorProvider` and immutable `CurrentActor` | `notification`, `ai` |
 | `identity :: events` | Identity email intents and `IdentityOutboxMessageTypes` | `notification` |
 | `court :: api` | `CourtFacade` for schedules/ownership; `CourtDiscoveryFacade` for public search/options/details | `booking`, `review`, `ai` |
-| `booking :: api` | `BookingPaymentFacade`, `ReviewEligibility`, `BookingCustomerFacade`, read-only `BookingActionFacade` quotations | `payment`, `review`, `ai` |
-| `payment :: api` | `PaymentCustomerFacade` and read-only `PaymentActionFacade` checkout quotations | `ai` |
+| `booking :: api` | `BookingPaymentFacade`, `ReviewEligibility`, `BookingCustomerFacade`, `BookingActionFacade` quotations and confirmed operations | `payment`, `review`, `ai` |
+| `payment :: api` | `PaymentCustomerFacade` and `PaymentActionFacade` checkout quotations/confirmed operations | `ai` |
 | `booking :: events` | Held, confirmed, cancelled and expired payloads; `BookingOutboxMessageTypes` | `payment`, `notification` |
 | `payment :: events` | Payment succeeded/review-required payloads and message types | No current feature-module consumer |
 | `ai :: api` | `AiAssistant` for single-turn assistance with server-owned instructions | No current feature-module consumer |
@@ -67,15 +67,19 @@ to these customer facades. Read DTOs omit customer/owner identities, raw receipt
 gateway payloads and admin notes. All business reads go through the owning module's
 named interfaces. The prompt, bindings and LLM configuration are internal to AI;
 no reservation, payment mutation or cancellation tools are registered. Preparation
-only stores proposal payloads and expiry in `ai_action_proposals`; confirmation and
-execution are deferred.
+only stores proposal payloads and expiry in `ai_action_proposals`. Separate human
+decision endpoints lock the owned proposal and call confirmed facade operations.
+Mutations require the caller's transaction so action status/receipt, domain writes
+and conversation outcome commit together. No signed payment fields enter AI context.
 AI also owns conversation, run, message and context-snapshot persistence. Ownership
 uses identity UUIDs without importing identity entities. Composite database foreign
 keys keep run/message/proposal references consistent; repositories remain internal
 to AI. Internal `AiChatService` orchestrates owned conversations, idempotent runs,
 context replay and tool/proposal collection. Model calls run outside database
-transactions; short store transactions append messages and finish runs. HTTP
-transport remains a separate later step.
+transactions; short store transactions append messages and finish runs. Owned
+REST transcript/run queries and request-bound SSE expose public chat DTOs.
+SSE captures identity before switching threads and sends tool progress/final
+results; internal tool payloads and backend context are excluded.
 `AiConversationSummarizer` compacts complete older turns into an owned, versioned
 context snapshot before chat when token or replay-row limits require it. Summary
 generation has no tools; original history and authoritative state are preserved.

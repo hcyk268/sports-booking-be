@@ -8,6 +8,9 @@ import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import dev.booking.sports.booking.publicapi.BookingPaymentFacade;
+import dev.booking.sports.shared.exception.ConcurrencyErrorCode;
 
 import dev.booking.sports.booking.publicapi.BookingActionFacade;
 import dev.booking.sports.booking.publicapi.BookingPaymentSnapshot;
@@ -28,6 +31,37 @@ public class PaymentActionFacadeAdapter implements PaymentActionFacade {
     private final PaymentRepository payments;
     private final PaymentAttemptRepository attempts;
     private final SePayProperties properties;
+    private final BookingPaymentFacade bookingLocks;
+    private final PaymentCreationTransaction creation;
+    private final PaymentService checkout;
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CheckoutResult checkoutConfirmed(UUID customerId, String idempotencyKey, CheckoutQuote expected) {
+        UUID bookingId = expected.booking().bookingId();
+        // Use the same booking -> payment -> attempt lock order as payment settlement/creation.
+        bookingLocks.lockOwnedBooking(customerId, bookingId);
+        payments.findByBookingIdForUpdate(bookingId);
+        if (expected.attemptId() != null) attempts.findByIdForUpdate(expected.attemptId());
+        var current = quoteCheckout(customerId, bookingId, expected.paymentMethod());
+        if (!Objects.equals(current.booking().version(), expected.booking().version())
+                || !current.booking().status().equals(expected.booking().status())
+                || current.booking().totalAmount().compareTo(expected.booking().totalAmount()) != 0
+                || !current.booking().currency().equals(expected.booking().currency())
+                || !Objects.equals(current.booking().holdExpiresAt(), expected.booking().holdExpiresAt())
+                || current.mode() != expected.mode() || !Objects.equals(current.paymentId(), expected.paymentId())
+                || !Objects.equals(current.paymentVersion(), expected.paymentVersion())
+                || !Objects.equals(current.attemptId(), expected.attemptId())
+                || !Objects.equals(current.paymentMethod(), expected.paymentMethod())
+                || !Objects.equals(current.expiresAt(), expected.expiresAt())) {
+            throw new ApiException(ConcurrencyErrorCode.OPTIMISTIC_LOCK_CONFLICT);
+        }
+        var response = current.mode() == Mode.RESUME ? checkout.resumePayment(customerId, current.paymentId())
+                : creation.createInTransaction(customerId, bookingId, idempotencyKey,
+                        BookingPaymentService.requestHash(bookingId, current.paymentMethod()), current.paymentMethod());
+        return new CheckoutResult(response.paymentId(), response.attemptId(), response.status().name(),
+                response.amount(), response.currency(), response.expiresAt());
+    }
 
     @Override
     @Transactional(readOnly = true)
