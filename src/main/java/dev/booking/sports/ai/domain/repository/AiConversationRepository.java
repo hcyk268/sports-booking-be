@@ -16,6 +16,8 @@ import jakarta.persistence.LockModeType;
 public interface AiConversationRepository extends JpaRepository<AiConversation, UUID> {
     Optional<AiConversation> findByIdAndOwnerId(UUID id, UUID ownerId);
 
+    Optional<AiConversation> findByOwnerIdAndInitialClientMessageId(UUID ownerId, UUID initialClientMessageId);
+
     Page<AiConversation> findByOwnerIdOrderByUpdatedAtDescIdDesc(UUID ownerId, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

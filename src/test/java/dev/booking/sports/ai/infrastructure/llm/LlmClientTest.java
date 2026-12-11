@@ -291,8 +291,8 @@ class LlmClientTest {
                     selection.callbacks(), selection.context(), StructuredReply.class))
                     .isInstanceOfSatisfying(ApiException.class,
                             error -> assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_TOOL_LIMIT));
-            verify(courts, times(4)).getSearchOptions();
-            assertThat(requests.size()).isLessThanOrEqualTo(5);
+            verify(courts, times(5)).getSearchOptions();
+            assertThat(requests.size()).isLessThanOrEqualTo(6);
         });
     }
 
@@ -505,8 +505,8 @@ class LlmClientTest {
             assertThatThrownBy(() -> context.getBean(AiAssistant.class).chat("Lặp lại"))
                     .isInstanceOfSatisfying(ApiException.class,
                             error -> assertThat(error.getErrorCode()).isEqualTo(LlmErrorCode.LLM_TOOL_LIMIT));
-            verify(context.getBean(CourtDiscoveryFacade.class), times(4)).getSearchOptions();
-            assertThat(requests.size()).isLessThanOrEqualTo(5);
+            verify(context.getBean(CourtDiscoveryFacade.class), times(5)).getSearchOptions();
+            assertThat(requests.size()).isLessThanOrEqualTo(6);
         });
     }
 

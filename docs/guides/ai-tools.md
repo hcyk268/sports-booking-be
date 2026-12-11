@@ -1,8 +1,8 @@
 # AI query and preparation tools
 
-`AiAssistant.chat(message)` registers tools per request and lets Spring AI execute a
-bounded model/tool loop. The public entry remains a Java interface; this change does
-not add an HTTP chat endpoint, persistent memory or business mutation actions.
+`AiAssistant.chat(message)` and the internal persisted `AiChatService` register
+tools per request and let Spring AI execute a bounded model/tool loop. There is no
+HTTP chat endpoint or business mutation action yet.
 Three preparation tools additionally persist proposals only; confirmation APIs and
 execution are deferred to a later step.
 
@@ -54,6 +54,14 @@ preparation tools currently supply `AiActionSummary` as that data type.
 Stored payloads use `AiActionPayload<T>` with `schemaVersion: 2` and `data`
 containing the summary and the snapshot for that action type only.
 
+For `AiChatService`, backend-only `AiChatRunContext` supplies the owned `runId` to
+preparation tools. The service validates that run's owner and running status before
+linking the new proposal. The chat response collects actual stored proposals by
+run/owner and exposes their public data; internal quotation snapshots stay private.
+`AiChatTrace` records assistant tool calls and results with their original IDs for
+subsequent context replay. Retrying a client message does not execute the tools
+again. Standalone tools remain supported without a run reference.
+
 ## Search and input rules
 
 - Dates must be absolute `YYYY-MM-DD`; times must be whole-minute `HH:mm` values.
@@ -85,7 +93,7 @@ without exception bodies, SQL, credentials or stack traces.
 An error is never a successful empty result. The assistant must not infer that a
 court is fully booked or a payment failed merely because a query failed.
 
-The tool manager permits 10 total tool calls and 4 calls per tool per turn, disables
+The tool manager permits 10 total tool calls and 5 calls per tool per turn, disables
 global callback resolution fallback, and maps a limit breach to `LLM_TOOL_LIMIT`
 (502). Limits are counted across the current loop history, not on shared singleton
 state. The LLM HTTP timeout is per provider request, not an overall deadline for

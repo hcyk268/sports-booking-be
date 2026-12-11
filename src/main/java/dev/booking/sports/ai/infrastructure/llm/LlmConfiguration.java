@@ -46,6 +46,9 @@ public class LlmConfiguration {
     }
 
     @Bean
+    AiChatRecordingAdvisor aiChatRecordingAdvisor() { return new AiChatRecordingAdvisor(); }
+
+    @Bean
     LlmClient llmClient(@Qualifier("llmChatClient") ObjectProvider<ChatClient> chatClients, Validator validator) {
         return new LlmClient(chatClients, validator);
     }
@@ -56,7 +59,7 @@ public class LlmConfiguration {
 
         @Bean
         ToolCallingManager llmToolCallingManager() {
-            return ToolCallingManager.builder().maxTotalToolCalls(10).maxCallsPerTool(4)
+            return ToolCallingManager.builder().maxTotalToolCalls(10).maxCallsPerTool(5)
                     .onLimitExceeded(ToolCallLimitBehavior.THROW).resolutionFallbackEnabled(false)
                     .toolExecutionExceptionProcessor(exception ->
                             "{\"success\":false,\"code\":\"INVALID_TOOL_ARGUMENTS\",\"message\":\"Check the tool schema and ask for missing information\",\"data\":null}")
@@ -93,8 +96,9 @@ public class LlmConfiguration {
 
         @Bean
         ChatClient llmChatClient(@Qualifier("llmChatModel") OpenAiChatModel model,
-                @Qualifier("llmToolCallingManager") ToolCallingManager manager, AiContextBudgetAdvisor budgetAdvisor) {
-            return ChatClient.builder(model).defaultAdvisors(budgetAdvisor, ToolCallingAdvisor.builder()
+                @Qualifier("llmToolCallingManager") ToolCallingManager manager, AiContextBudgetAdvisor budgetAdvisor,
+                AiChatRecordingAdvisor recordingAdvisor) {
+            return ChatClient.builder(model).defaultAdvisors(budgetAdvisor, recordingAdvisor, ToolCallingAdvisor.builder()
                     .toolCallingManager(manager).build()).build();
         }
     }

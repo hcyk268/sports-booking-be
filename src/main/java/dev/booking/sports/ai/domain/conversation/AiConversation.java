@@ -23,6 +23,9 @@ public class AiConversation extends BaseEntity {
     @Column(name = "owner_id", nullable = false, updatable = false)
     private UUID ownerId;
 
+    @Column(name = "initial_client_message_id", updatable = false)
+    private UUID initialClientMessageId;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> state = new LinkedHashMap<>();
@@ -39,6 +42,13 @@ public class AiConversation extends BaseEntity {
         Assert.notNull(ownerId, "Conversation owner is required");
         var conversation = new AiConversation();
         conversation.ownerId = ownerId;
+        return conversation;
+    }
+
+    public static AiConversation open(UUID ownerId, UUID initialClientMessageId) {
+        Assert.notNull(initialClientMessageId, "Initial client message ID is required");
+        var conversation = open(ownerId);
+        conversation.initialClientMessageId = initialClientMessageId;
         return conversation;
     }
 

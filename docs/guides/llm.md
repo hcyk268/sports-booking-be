@@ -6,10 +6,10 @@ OpenAI or a compatible provider. Its public Java contract is
 `dev.booking.sports.ai.publicapi.AiAssistant`; model configuration and the low-level
 `LlmClient` are internal to `ai.infrastructure.llm`.
 
-This is a stateless Java API with seven query tools, three preparation tools and a bounded
-model/tool loop within each call. Conversation entities and repositories are
-available; HTTP chat endpoints, automatic conversation persistence in the model
-loop, RAG and booking mutations are not implemented by this module yet.
+The module provides a stateless public Java API and an internal `AiChatService`
+with persisted conversations, seven query tools, three preparation tools and a
+bounded model/tool loop. HTTP chat endpoints, RAG and booking mutations are not
+implemented by this module yet.
 The selected model must support OpenAI-style function calling to use these tools.
 See [AI tools](ai-tools.md) for contracts, ownership, input rules and verification.
 
@@ -98,9 +98,52 @@ For advanced Spring AI features inside the module, the enabled configuration exp
 ambiguity if other models are added. Each invocation must create its own request;
 do not share mutable prompt builders or store user messages on singleton services.
 Neither `AiAssistant` nor the underlying client remembers previous requests.
-The conversation persistence foundation is described below. Ownership checks,
-history loading and run orchestration must be connected to the chat application
-service before multi-turn HTTP interactions are supported.
+`AiChatService` supplies persisted history explicitly for multi-turn interactions;
+it is an internal application service ready for a later HTTP adapter.
+
+## Persisted chat application service
+
+Inside the AI module, call `AiChatService.chat(AiChatRequest)`:
+
+```java
+var response = aiChatService.chat(new AiChatRequest(conversationId, clientMessageId, message));
+```
+
+Input has only `conversationId` (null creates a conversation), a required client
+message UUID, and nonblank text up to 20,000 characters. The actor is captured from
+authentication once; an anonymous caller is rejected. Output contains
+`conversationId`, `clientMessageId`, `runId`, `status`, `message`,
+`List<AiActionResponse<?>> actions`, and a safe `errorCode`.
+
+The service checks ownership before loading history. A short transaction locks
+the conversation, creates a `RUNNING` run and stores the user message. Only
+`COMPLETED` history after the snapshot boundary is replayed. `AiContextBuilder`
+then adds the current message once. No database transaction or conversation lock
+is held while waiting for the model.
+
+`AiChatRecordingAdvisor` observes the existing Spring AI tool loop. It stores
+assistant calls and their matching tool results through `AiChatTrace` and
+`AiChatStore`. Server-owned actor, conversation and run context never becomes a
+model argument. Preparation tools attach each stored proposal to that owned run.
+The response collects proposals from the database, not from claims in model text;
+only their public summary is exposed, leaving quote/version snapshots private.
+
+On success the final assistant message and `COMPLETED` status are committed.
+Failures after run creation produce a `FAILED` response with IDs, a safe code and
+any proposals already persisted. Failed partial turns remain stored but are not
+replayed as successful history. Authentication, invalid input, ownership,
+conflicting message IDs and a busy conversation fail before a new run starts.
+
+Reusing a client message UUID with the same text returns the existing run without
+another generation or proposal. This also works for an initial request with null
+`conversationId`, using the unique owner/initial-message key added by migration
+V35. Different text with that UUID is a conflict. A retry while the original call
+is running returns `RUNNING`; a different message in that conversation is rejected
+with `AI_CHAT_BUSY`. A failed run is not automatically re-executed; use a new client
+message UUID for a new attempt.
+
+This step does not add HTTP/SSE transport, automatic summarization, abandoned-run
+recovery after process failure, or action confirmation/execution.
 
 ## Context assembly and token budget
 
@@ -108,8 +151,8 @@ service before multi-turn HTTP interactions are supported.
 conversation state on the singleton. The existing stateless assistant uses
 `build(message, callbacks)`; the conversation overload accepts an already-owned
 `AiConversation`, an optional `AiContextSnapshot`, complete finished history turns,
-the new input and the selected callbacks. Loading these values and checking the
-authenticated owner's access remain responsibilities of later run orchestration.
+the new input and the selected callbacks. `AiChatService` and `AiChatStore` load
+these values and check the authenticated owner's access.
 
 The order is current system instructions/time, reference data containing state
 and summary, history after the snapshot boundary, then the new user message.
@@ -149,8 +192,8 @@ the configured reserve. An oversized tool result stops the next model request.
 Oversized required input/state/summary produces `LLM_CONTEXT_LIMIT` (413). If
 uncovered history cannot fit or exceeds its row limit, the builder produces
 `LLM_CONTEXT_COMPACTION_REQUIRED` (409). It never silently drops history or cuts a
-tool-call/result group. Summarization and history retrieval are not implemented at
-this stage; their next step is to rebuild the context after compaction.
+tool-call/result group. Automatic summarization and semantic history retrieval are
+not implemented; ordinary persisted history is loaded by `AiChatStore`.
 
 ## Conversation persistence
 
@@ -190,14 +233,13 @@ Release that transaction before waiting for the LLM. State/snapshot updates use
 optimistic locking; the application must select completed turn boundaries when
 building summaries and handle failures by finishing the active run.
 
-Assistant metadata can preserve structured tool calls without text; tool result
-messages retain `toolCallId`. Persist and replay complete tool-call/result groups
-when orchestration is implemented. The current plain `AiAssistant.chat` service
-does not automatically populate these tables or reconstruct model messages yet.
+Assistant metadata preserves structured tool calls without text; tool result
+messages retain `toolCallId`. `AiChatService` persists and replays complete
+tool-call/result groups. The plain `AiAssistant.chat` API remains stateless.
 
 `AiAction.linkToRun` attaches a new proposal before it is saved. Existing standalone
-proposal tools remain usable with null conversation/run references; passing the
-verified run through those tools is part of the later chat orchestration step.
+proposal tools remain usable with null conversation/run references;
+`AiChatService` passes the verified run through backend-only tool context.
 These repositories are internal persistence APIs. Use the authenticated actor
 for owned lookups and validate conversation access before reading its messages or
 snapshot; do not expose entities or accept a model-selected owner UUID.
@@ -267,7 +309,7 @@ failures become `LLM_UPSTREAM_ERROR` (502), without propagating the provider res
 body or exception cause. Missing choices and blank text answers become
 `LLM_INVALID_RESPONSE` (502). Direct access to the Spring AI beans bypasses this
 error mapping.
-The tool loop allows 10 calls total and 4 calls per tool per turn; exceeding a limit
+The tool loop allows 10 calls total and 5 calls per tool per turn; exceeding a limit
 returns `LLM_TOOL_LIMIT` (502). Global callback fallback is disabled.
 The OpenAI chat model logger is set to `ERROR` because its empty-choice warning
 includes the prompt. Avoid enabling prompt/content logging for private user data.
@@ -284,3 +326,9 @@ boundaries. They use a local fake HTTP provider and require no real API key or
 running database/broker. They do not evaluate a real model's compliance with the
 prompt. The [tool verification suite](ai-tools.md#verification) additionally checks
 real HTTP tool execution, private context, customer ownership and loop limits.
+
+Persisted orchestration is verified against PostgreSQL and a fake HTTP provider:
+
+```powershell
+.\mvnw.cmd -Pintegration '-Dtest=AiChatServiceIntegrationTest,AiConversationPersistenceIntegrationTest' test
+```

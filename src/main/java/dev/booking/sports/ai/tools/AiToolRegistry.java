@@ -13,6 +13,7 @@ import dev.booking.sports.ai.application.actions.AiActionPreparationService;
 import dev.booking.sports.booking.publicapi.BookingCustomerFacade;
 import dev.booking.sports.court.publicapi.CourtDiscoveryFacade;
 import dev.booking.sports.identity.publicapi.CurrentActorProvider;
+import dev.booking.sports.identity.publicapi.CurrentActor;
 import dev.booking.sports.payment.publicapi.PaymentCustomerFacade;
 
 @Component
@@ -31,12 +32,15 @@ public class AiToolRegistry {
     }
 
     public Selection forCurrentActor() {
+        return forActor(actors.currentActor().orElse(null));
+    }
+
+    public Selection forActor(CurrentActor actor) {
         var callbacks = new ArrayList<>(Arrays.asList(ToolCallbacks.from(publicTools)));
-        var actor = actors.currentActor().filter(value -> value.isCustomer());
-        if (actor.isEmpty()) return new Selection(callbacks, Map.of());
+        if (actor == null || !actor.isCustomer()) return new Selection(callbacks, Map.of());
         callbacks.addAll(Arrays.asList(ToolCallbacks.from(customerTools)));
         callbacks.addAll(Arrays.asList(ToolCallbacks.from(actionTools)));
-        return new Selection(callbacks, Map.of(CustomerQueryTools.ACTOR_CONTEXT_KEY, actor.get()));
+        return new Selection(callbacks, Map.of(CustomerQueryTools.ACTOR_CONTEXT_KEY, actor));
     }
 
     public record Selection(List<ToolCallback> callbacks, Map<String, Object> context) {

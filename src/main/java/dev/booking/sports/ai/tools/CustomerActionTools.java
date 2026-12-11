@@ -11,6 +11,7 @@ import org.springframework.util.Assert;
 import dev.booking.sports.ai.api.dto.AiActionResponse;
 import dev.booking.sports.ai.api.dto.AiActionSummary;
 import dev.booking.sports.ai.application.actions.AiActionPreparationService;
+import dev.booking.sports.ai.application.chat.AiChatRunContext;
 import dev.booking.sports.booking.publicapi.BookingActionFacade;
 import dev.booking.sports.identity.publicapi.CurrentActor;
 
@@ -32,7 +33,9 @@ public final class CustomerActionTools {
             Assert.noNullElements(slots, "slots must not contain null");
             var selections = slots.stream().map(slot -> new BookingActionFacade.Selection(ToolInputs.date(slot.date()),
                     ToolInputs.time(slot.startTime()), ToolInputs.time(slot.endTime()))).toList();
-            return preparation.prepareBooking(actor.userId(), ToolInputs.id(courtId), selections);
+            var runId = AiChatRunContext.runId(context, actor.userId());
+            return runId == null ? preparation.prepareBooking(actor.userId(), ToolInputs.id(courtId), selections)
+                    : preparation.prepareBooking(actor.userId(), ToolInputs.id(courtId), selections, runId);
         });
     }
 
@@ -42,8 +45,11 @@ public final class CustomerActionTools {
             @ToolParam(description = "Owned booking UUID, not a booking code") String bookingId,
             @ToolParam(required = false, description = "Customer's cancellation reason, maximum 500 characters; do not invent a personal reason") String reason,
             ToolContext context) {
-        return asCustomer(context, actor -> preparation.prepareBookingCancellation(actor.userId(),
-                ToolInputs.id(bookingId), ToolInputs.text(reason, 500)));
+        return asCustomer(context, actor -> {
+            var runId = AiChatRunContext.runId(context, actor.userId());
+            return runId == null ? preparation.prepareBookingCancellation(actor.userId(), ToolInputs.id(bookingId), ToolInputs.text(reason, 500))
+                    : preparation.prepareBookingCancellation(actor.userId(), ToolInputs.id(bookingId), ToolInputs.text(reason, 500), runId);
+        });
     }
 
     @Tool(description = "Prepare, but DO NOT create/resume, checkout for the current customer's booking. "
@@ -54,8 +60,10 @@ public final class CustomerActionTools {
             ToolContext context) {
         return asCustomer(context, actor -> {
             var method = ToolInputs.text(paymentMethod, 32);
-            return preparation.preparePaymentCheckout(actor.userId(), ToolInputs.id(bookingId),
-                    method == null ? null : method.toUpperCase(Locale.ROOT));
+            method = method == null ? null : method.toUpperCase(Locale.ROOT);
+            var runId = AiChatRunContext.runId(context, actor.userId());
+            return runId == null ? preparation.preparePaymentCheckout(actor.userId(), ToolInputs.id(bookingId), method)
+                    : preparation.preparePaymentCheckout(actor.userId(), ToolInputs.id(bookingId), method, runId);
         });
     }
 

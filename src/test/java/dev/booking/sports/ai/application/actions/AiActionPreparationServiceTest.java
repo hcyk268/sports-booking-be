@@ -16,6 +16,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import dev.booking.sports.ai.config.AiActionProperties;
 import dev.booking.sports.ai.domain.action.AiAction;
 import dev.booking.sports.ai.domain.repository.AiActionRepository;
+import dev.booking.sports.ai.domain.repository.AiChatRunRepository;
 import dev.booking.sports.booking.publicapi.BookingActionFacade;
 import dev.booking.sports.court.publicapi.CourtDiscoveryFacade;
 import dev.booking.sports.payment.publicapi.PaymentActionFacade;
@@ -47,7 +48,7 @@ class AiActionPreparationServiceTest {
             ReflectionTestUtils.setField(action, "id", id);
             return action;
         });
-        var service = new AiActionPreparationService(bookings, payments, courts, actions, codec,
+        var service = new AiActionPreparationService(bookings, payments, courts, actions, mock(AiChatRunRepository.class), codec,
                 new AiActionProperties(Duration.ofMinutes(5)), Clock.fixed(NOW, ZoneOffset.UTC));
         var result = service.prepareBooking(customer, court, List.of(new BookingActionFacade.Selection(
                 LocalDate.of(2030, 1, 1), LocalTime.of(7, 0), LocalTime.of(8, 0))));

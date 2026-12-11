@@ -19,7 +19,7 @@ modifier alone is insufficient. `shared` is an open module.
 | `payment` | `shared`, `booking :: api`, `booking :: events` | Obligations, attempts, receipts, IPN inbox, settlement and refund records |
 | `review` | `shared`, `booking :: api`, `court :: api` | Ratings, comments, replies, soft deletion and visibility moderation |
 | `notification` | `shared`, `identity :: events`, `identity :: api`, `booking :: events` | User inbox, realtime hints, email rendering, delivery and deduplication |
-| `ai` | `shared`, `identity :: api`, `court :: api`, `booking :: api`, `payment :: api` | Assistant prompt, per-request read tools, verified actor context and LLM integration |
+| `ai` | `shared`, `identity :: api`, `court :: api`, `booking :: api`, `payment :: api` | Assistant prompt, persisted chat runs, query/preparation tools, verified actor context and LLM integration |
 | `shared` | No feature module | Envelopes, errors, persistence helpers, rate limiting, outbox and upload infrastructure |
 
 Other feature-module entities, repositories, controllers and HTTP DTOs are internal.
@@ -72,7 +72,10 @@ execution are deferred.
 AI also owns conversation, run, message and context-snapshot persistence. Ownership
 uses identity UUIDs without importing identity entities. Composite database foreign
 keys keep run/message/proposal references consistent; repositories remain internal
-to AI. Chat orchestration and HTTP transport are separate later steps.
+to AI. Internal `AiChatService` orchestrates owned conversations, idempotent runs,
+context replay and tool/proposal collection. Model calls run outside database
+transactions; short store transactions append messages and finish runs. HTTP
+transport remains a separate later step.
 See the [AI guide](../guides/llm.md) for prompt policy and configuration.
 
 ### Notifications and email

@@ -17,6 +17,7 @@ import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.support.ToolCallbacks;
 
 import dev.booking.sports.ai.application.actions.AiActionPreparationService;
+import dev.booking.sports.ai.application.chat.AiChatRunContext;
 import dev.booking.sports.booking.publicapi.BookingActionFacade;
 import dev.booking.sports.identity.publicapi.CurrentActor;
 
@@ -73,5 +74,18 @@ class CustomerActionToolsTest {
         verify(preparation).preparePaymentCheckout(customer, booking, "BANK_TRANSFER");
         assertThat(ToolCallbacks.from(tools)).extracting(tool -> tool.getToolDefinition().name())
                 .containsExactlyInAnyOrder("prepareBooking", "prepareBookingCancellation", "preparePaymentCheckout");
+    }
+
+    @Test
+    void rejectsRunContextFromAnotherActorAndKeepsRunIdsOutOfModelSchemas() {
+        var otherOwner = UUID.randomUUID();
+        var wrongContext = new ToolContext(Map.of(
+                CustomerQueryTools.ACTOR_CONTEXT_KEY, new CurrentActor(customer, Set.of("ROLE_CUSTOMER")),
+                AiChatRunContext.KEY, new AiChatRunContext(UUID.randomUUID(), UUID.randomUUID(), otherOwner)));
+        assertThat(tools.prepareBookingCancellation(UUID.randomUUID().toString(), null, wrongContext).success()).isFalse();
+        assertThat(tools.preparePaymentCheckout(UUID.randomUUID().toString(), null, wrongContext).success()).isFalse();
+        verifyNoInteractions(preparation);
+        Arrays.stream(ToolCallbacks.from(tools)).forEach(callback -> assertThat(callback.getToolDefinition().inputSchema())
+                .doesNotContain("runId", "conversationId", "customerId", "ownerId"));
     }
 }
