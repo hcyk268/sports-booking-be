@@ -26,6 +26,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 import dev.booking.sports.ai.api.dto.*;
 import dev.booking.sports.ai.application.chat.AiChatErrorCode;
+import dev.booking.sports.ai.application.chat.AiChatRunContext;
+import dev.booking.sports.ai.application.chat.AiChatStore;
 import dev.booking.sports.ai.domain.conversation.*;
 import dev.booking.sports.ai.domain.repository.*;
 import dev.booking.sports.booking.publicapi.BookingActionFacade;
@@ -47,6 +49,8 @@ class AiChatServiceIntegrationTest extends BaseIntegrationTest {
     @Autowired private AiMessageRepository messages;
     @Autowired private AiConversationRepository conversations;
     @Autowired private AiActionRepository actions;
+    @Autowired private AiContextSnapshotRepository snapshots;
+    @Autowired private AiChatStore store;
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private CurrentActorProvider actors;
     @MockitoBean private CourtDiscoveryFacade courts;
@@ -62,6 +66,7 @@ class AiChatServiceIntegrationTest extends BaseIntegrationTest {
         registry.add("app.llm.base-url", () -> "http://127.0.0.1:" + SERVER.getAddress().getPort() + "/v1");
         registry.add("app.llm.timeout", () -> "15s");
         registry.add("app.llm.max-retries", () -> 0);
+        registry.add("app.ai.context.max-history-messages", () -> 4);
     }
 
     @BeforeEach
@@ -220,6 +225,102 @@ class AiChatServiceIntegrationTest extends BaseIntegrationTest {
             }
             finally { releaseModel.countDown(); }
         }
+    }
+
+    @Test
+    void compactsToolHistoryThroughNativeStructuredOutputAndMergesTheNextSummaryIncrementally() {
+        when(courts.getSearchOptions()).thenReturn(new CourtDiscoveryFacade.SearchOptions(List.of(), List.of("Hà Nội")));
+        String summary = "Ưu tiên sân cầu lông ở Hà Nội, chưa đặt sân.";
+        responder = body -> {
+            if (JSON.readTree(body).has("response_format")) return ok(answer(JSON.writeValueAsString(Map.of("summary", summary))));
+            return ok(REQUESTS.size() == 1 ? tool("getSearchOptions", "{}") : answer("Đã ghi nhận"));
+        };
+        var first = chat.chat(request(null, "Nội dung cũ cần nén"));
+        var second = chat.chat(request(first.conversationId(), "Nội dung gần nhất"));
+        var request = request(first.conversationId(), "Tin nhắn hiện tại");
+        var third = chat.chat(request);
+        assertThat(third.status()).isEqualTo(AiChatRun.Status.COMPLETED);
+        var snapshot = snapshots.findByConversationId(first.conversationId()).orElseThrow();
+        assertThat(snapshot.getCoveredThroughSequence()).isEqualTo(4);
+        assertThat(snapshot.getSummary()).isEqualTo(summary);
+        assertThat(snapshot.getEstimatedTokens()).isPositive();
+        assertThat(REQUESTS).hasSize(5); // first turn: two calls, second: one, third: summary + answer
+        var summaryBody = JSON.readTree(REQUESTS.stream().toList().get(3));
+        assertThat(summaryBody.path("response_format").path("type").asText()).isEqualTo("json_schema");
+        assertThat(summaryBody.path("tools").isMissingNode() || summaryBody.path("tools").isEmpty()).isTrue();
+        assertThat(summaryBody.path("messages").size()).isEqualTo(2);
+        assertThat(summaryBody.path("messages").get(1).path("content").asText())
+                .contains("Nội dung cũ cần nén", "call-1", "getSearchOptions", "Hà Nội")
+                .doesNotContain("Nội dung gần nhất", "Tin nhắn hiện tại", owner.toString(), third.runId().toString());
+        var summaryInput = JSON.readTree(summaryBody.path("messages").get(1).path("content").asText());
+        assertThat(Instant.parse(summaryInput.path("history").get(0).path("createdAt").asText()))
+                .isEqualTo(messages.findByRunIdOrderBySequenceNumberAsc(first.runId()).getFirst().getCreatedAt());
+        var finalBody = JSON.readTree(REQUESTS.stream().toList().get(4));
+        assertThat(finalBody.path("messages").toString()).contains(summary, "Nội dung gần nhất", "Tin nhắn hiện tại")
+                .doesNotContain("Nội dung cũ cần nén", "tool_call_id");
+        assertThat(messages.findByRunIdOrderBySequenceNumberAsc(first.runId())).hasSize(4);
+        assertThat(messages.findByRunIdOrderBySequenceNumberAsc(second.runId())).hasSize(2);
+        assertThat(chat.chat(request)).isEqualTo(third);
+        assertThat(REQUESTS).hasSize(5);
+        chat.chat(request(first.conversationId(), "Lượt bốn"));
+        var fifth = chat.chat(request(first.conversationId(), "Lượt năm"));
+        assertThat(fifth.status()).isEqualTo(AiChatRun.Status.COMPLETED);
+        var merged = snapshots.findByConversationId(first.conversationId()).orElseThrow();
+        assertThat(merged.getId()).isEqualTo(snapshot.getId());
+        assertThat(merged.getVersion()).isGreaterThan(snapshot.getVersion());
+        assertThat(merged.getCoveredThroughSequence()).isEqualTo(8);
+        var mergedBody = JSON.readTree(REQUESTS.stream().toList().get(6));
+        assertThat(mergedBody.path("messages").get(1).path("content").asText())
+                .contains(summary, "Nội dung gần nhất", "Tin nhắn hiện tại").doesNotContain("Lượt bốn", "Lượt năm");
+        verify(courts, times(1)).getSearchOptions();
+    }
+
+    @Test
+    void failedSummaryDoesNotAdvanceSnapshotAndANewRunCanRetryCompaction() {
+        when(courts.getSearchOptions()).thenReturn(new CourtDiscoveryFacade.SearchOptions(List.of(), List.of("Hà Nội")));
+        responder = body -> ok(REQUESTS.size() == 1 ? tool("getSearchOptions", "{}") : answer("Đã ghi nhận"));
+        var first = chat.chat(request(null, "Nội dung cũ"));
+        chat.chat(request(first.conversationId(), "Gần nhất"));
+        responder = ignored -> ok(answer("{\"summary\":\" \"}"));
+        var failedRequest = request(first.conversationId(), "Lượt nén lỗi");
+        var failed = chat.chat(failedRequest);
+        assertThat(failed.status()).isEqualTo(AiChatRun.Status.FAILED);
+        assertThat(failed.errorCode()).isEqualTo("LLM_INVALID_STRUCTURED_OUTPUT");
+        assertThat(snapshots.findByConversationId(first.conversationId())).isEmpty();
+        assertThat(messages.findByRunIdOrderBySequenceNumberAsc(first.runId())).hasSize(4);
+        assertThat(chat.chat(failedRequest)).isEqualTo(failed);
+        assertThat(REQUESTS).hasSize(4);
+        responder = body -> ok(answer(JSON.readTree(body).has("response_format")
+                ? "{\"summary\":\"Tìm sân ở Hà Nội\"}" : "Đã phục hồi"));
+        var recovered = chat.chat(request(first.conversationId(), "Lượt mới"));
+        assertThat(recovered.status()).isEqualTo(AiChatRun.Status.COMPLETED);
+        assertThat(snapshots.findByConversationId(first.conversationId()).orElseThrow().getCoveredThroughSequence()).isEqualTo(4);
+        assertThat(REQUESTS.stream().toList().get(4)).doesNotContain("Lượt nén lỗi");
+    }
+
+    @Test
+    void snapshotWritesRequireOwnedRunningScopeACompletedBoundaryAndAnUnchangedVersion() {
+        var first = chat.chat(request(null, "Lượt một"));
+        chat.chat(request(first.conversationId(), "Lượt hai"));
+        var started = store.begin(request(first.conversationId(), "Lượt đang chạy"), owner, "a".repeat(64));
+        var scope = started.scope();
+        try {
+            assertCode(() -> store.saveSummary(scope, null, 1, "Sai mốc USER", 3), AiChatErrorCode.AI_CHAT_TRACE_INVALID);
+            assertCode(() -> store.saveSummary(scope, null, 5, "Sai mốc RUNNING", 3), AiChatErrorCode.AI_CHAT_TRACE_INVALID);
+            var foreign = new AiChatRunContext(scope.conversationId(), scope.runId(), user());
+            assertCode(() -> store.saveSummary(foreign, null, 2, "Sai owner", 3), AiChatErrorCode.AI_CHAT_NOT_FOUND);
+            assertThat(snapshots.findByConversationId(first.conversationId())).isEmpty();
+            store.saveSummary(scope, null, 2, "Bản đầu", 3);
+            var old = snapshots.findByConversationId(first.conversationId()).orElseThrow();
+            store.saveSummary(scope, old, 4, "Bản mới", 3);
+            assertCode(() -> store.saveSummary(scope, old, 4, "Bản cũ ghi đè", 3), AiChatErrorCode.AI_CHAT_SUMMARY_CONFLICT);
+            assertCode(() -> store.saveSummary(scope, null, 4, "Tạo trùng", 3), AiChatErrorCode.AI_CHAT_SUMMARY_CONFLICT);
+            var latest = snapshots.findByConversationId(first.conversationId()).orElseThrow();
+            assertThat(latest.getSummary()).isEqualTo("Bản mới");
+            assertThat(latest.getCoveredThroughSequence()).isEqualTo(4);
+            assertCode(() -> store.saveSummary(scope, latest, 2, "Lùi mốc", 3), AiChatErrorCode.AI_CHAT_TRACE_INVALID);
+        }
+        finally { store.fail(scope, "AI_CHAT_FAILED"); }
     }
 
     private void quoteFixtures(UUID court, UUID booking) {

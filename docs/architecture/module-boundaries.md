@@ -76,6 +76,9 @@ to AI. Internal `AiChatService` orchestrates owned conversations, idempotent run
 context replay and tool/proposal collection. Model calls run outside database
 transactions; short store transactions append messages and finish runs. HTTP
 transport remains a separate later step.
+`AiConversationSummarizer` compacts complete older turns into an owned, versioned
+context snapshot before chat when token or replay-row limits require it. Summary
+generation has no tools; original history and authoritative state are preserved.
 See the [AI guide](../guides/llm.md) for prompt policy and configuration.
 
 ### Notifications and email

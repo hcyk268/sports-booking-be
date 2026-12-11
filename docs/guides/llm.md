@@ -142,7 +142,7 @@ is running returns `RUNNING`; a different message in that conversation is reject
 with `AI_CHAT_BUSY`. A failed run is not automatically re-executed; use a new client
 message UUID for a new attempt.
 
-This step does not add HTTP/SSE transport, automatic summarization, abandoned-run
+This step does not add HTTP/SSE transport, abandoned-run
 recovery after process failure, or action confirmation/execution.
 
 ## Context assembly and token budget
@@ -168,7 +168,7 @@ Defaults, configurable through `app.ai.context` or the environment:
 | --- | --- | --- |
 | `AI_CONTEXT_WINDOW` | 32768 | Estimated total model context capacity |
 | `AI_OUTPUT_RESERVE` | 2048 | Reserved output and default output token cap |
-| `AI_COMPACTION_THRESHOLD` | 20000 | Soft threshold setting `compactionRecommended` |
+| `AI_COMPACTION_THRESHOLD` | 20000 | Soft threshold triggering history compaction before chat |
 | `AI_MAX_HISTORY_MESSAGES` | 200 | Maximum uncovered history rows accepted by the builder |
 
 The builder and every model round share the input budget
@@ -192,8 +192,44 @@ the configured reserve. An oversized tool result stops the next model request.
 Oversized required input/state/summary produces `LLM_CONTEXT_LIMIT` (413). If
 uncovered history cannot fit or exceeds its row limit, the builder produces
 `LLM_CONTEXT_COMPACTION_REQUIRED` (409). It never silently drops history or cuts a
-tool-call/result group. Automatic summarization and semantic history retrieval are
-not implemented; ordinary persisted history is loaded by `AiChatStore`.
+tool-call/result group. `AiConversationSummarizer` handles this condition before
+chat and rebuilds context after saving a snapshot. Semantic history retrieval is
+not implemented.
+
+## Automatic conversation compaction
+
+`AiChatService` calls `AiConversationSummarizer.buildContext` before entering the
+chat/tool loop. Below the soft threshold it returns ordinary context without an
+extra model call. When the threshold or replay row/input limit is reached, it
+loads at most 1001 completed history rows after the saved boundary and chooses
+an oldest prefix of whole turns that fits a separate summarization request.
+The latest complete turn is preserved when possible; it can also be summarized
+if it alone prevents context from fitting. The current running turn and failed
+turns are excluded. An oversized individual turn is rejected rather than cut.
+
+The summary request has its own server-owned instructions in
+`prompts/ai/conversation-summary-system.txt`, no tool callbacks, and native Spring
+AI structured output (`Summary.summary`). Prior summary and historical messages,
+including tool evidence and UTC timestamps, are user-role reference data. Model
+output cannot select ownership, mutate state or choose a sequence boundary.
+Preferences, relevant IDs, unresolved questions and corrections should survive;
+availability/prices/payment states remain historical observations to recheck.
+
+The generated text is locally token-counted, must fit
+`min(outputReserve, inputBudget / 4)`, and must be smaller than the old summary
+plus the selected serialized source. No extra environment variables are added.
+Before committing, `AiChatStore.saveSummary` locks the owned conversation, checks
+the active run and snapshot ID/version/boundary, and requires a strictly newer
+boundary at the final assistant message of a completed run. A stale snapshot
+produces `AI_CHAT_SUMMARY_CONFLICT`. The model call is outside the transaction.
+
+After saving, context is reloaded with summary plus uncovered history. At most
+four summary generations are allowed per chat invocation. A remaining hard limit
+fails with `LLM_CONTEXT_COMPACTION_REQUIRED`; a soft threshold alone can remain
+exceeded when preserving the recent turn or when only fixed input remains.
+Provider/invalid-output failures fail the active run without advancing that
+summary checkpoint. Earlier successful checkpoints remain usable. Original
+messages and authoritative conversation state are never deleted or rewritten.
 
 ## Conversation persistence
 
@@ -293,9 +329,9 @@ ContextSummary summary = llmClient.callStructured(
 ```
 
 Different tasks should define separate DTOs: a user-facing reply can use an enum
-such as `ANSWER`, `NEED_CLARIFICATION`, `OUT_OF_SCOPE`; context summarization and
-state extraction have their own contracts. These task-specific contracts are not
-yet wired into `AiAssistant.chat`, which continues to return text.
+such as `ANSWER`, `NEED_CLARIFICATION`, `OUT_OF_SCOPE`; conversation summarization
+uses `AiConversationSummarizer.Summary`. State extraction can define its own
+contract. `AiAssistant.chat` continues to return plain text.
 
 Tool query results and `AiActionResponse<T>` are backend-produced data, not
 model-generated output. Send those verified values to the widget directly when

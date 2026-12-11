@@ -9,6 +9,7 @@ public enum AiChatErrorCode implements ErrorCode {
     AI_CHAT_NOT_FOUND(HttpStatus.NOT_FOUND, "Conversation or run not found"),
     AI_CHAT_REQUEST_CONFLICT(HttpStatus.CONFLICT, "This client message ID belongs to a different request"),
     AI_CHAT_BUSY(HttpStatus.CONFLICT, "This conversation already has an active run"),
+    AI_CHAT_SUMMARY_CONFLICT(HttpStatus.CONFLICT, "Conversation summary changed during compaction"),
     AI_CHAT_TRACE_INVALID(HttpStatus.BAD_GATEWAY, "The assistant returned an inconsistent tool exchange"),
     AI_CHAT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "The chat run could not be completed");
 

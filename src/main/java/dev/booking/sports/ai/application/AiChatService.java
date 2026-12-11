@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import dev.booking.sports.ai.api.dto.AiChatRequest;
 import dev.booking.sports.ai.api.dto.AiChatResponse;
 import dev.booking.sports.ai.application.chat.*;
-import dev.booking.sports.ai.application.context.AiContextBuilder;
+import dev.booking.sports.ai.application.context.AiConversationSummarizer;
 import dev.booking.sports.ai.infrastructure.llm.LlmClient;
 import dev.booking.sports.ai.infrastructure.llm.LlmErrorCode;
 import dev.booking.sports.ai.tools.AiToolRegistry;
@@ -31,7 +31,7 @@ public class AiChatService {
     private final CurrentActorProvider actors;
     private final AiChatStore store;
     private final AiToolRegistry tools;
-    private final AiContextBuilder contextBuilder;
+    private final AiConversationSummarizer summarizer;
     private final LlmClient llm;
     private final Validator validator;
 
@@ -52,9 +52,7 @@ public class AiChatService {
         if (!started.execute()) return store.read(scope);
         try {
             var selection = tools.forActor(actor);
-            var input = store.load(scope);
-            var context = contextBuilder.build(input.conversation(), input.snapshot(), input.history(),
-                    request.message(), selection.callbacks());
+            var context = summarizer.buildContext(scope, request.message(), selection.callbacks());
             var trace = new AiChatTrace(scope, store);
             var toolContext = new LinkedHashMap<>(selection.context());
             toolContext.put(AiChatRunContext.KEY, scope);

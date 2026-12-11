@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -68,14 +69,50 @@ public class AiChatStore {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public Input load(AiChatRunContext scope) {
+        return load(scope, contextProperties.maxHistoryMessages() + 1);
+    }
+
+    /** A separate bounded batch lets compaction read whole turns even with a very small replay row limit. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public Input loadForSummary(AiChatRunContext scope) {
+        return load(scope, 1001);
+    }
+
+    private Input load(AiChatRunContext scope, int limit) {
         var conversation = conversations.findByIdAndOwnerId(scope.conversationId(), scope.ownerId())
                 .orElseThrow(() -> new ApiException(AiChatErrorCode.AI_CHAT_NOT_FOUND));
         ownedRun(scope).requireRunning();
         var snapshot = snapshots.findByConversationId(scope.conversationId()).orElse(null);
         long covered = snapshot == null ? 0 : snapshot.getCoveredThroughSequence();
         var history = messages.findHistory(scope.conversationId(), covered, AiChatRun.Status.COMPLETED,
-                PageRequest.of(0, contextProperties.maxHistoryMessages() + 1)).getContent();
+                PageRequest.of(0, limit)).getContent();
         return new Input(conversation, snapshot, List.copyOf(history));
+    }
+
+    public void saveSummary(AiChatRunContext scope, AiContextSnapshot expected, long throughSequence,
+            String summary, int estimatedTokens) {
+        lock(scope);
+        ownedRun(scope).requireRunning();
+        var current = snapshots.findByConversationId(scope.conversationId()).orElse(null);
+        if (current == null ? expected != null : expected == null
+                || !Objects.equals(current.getId(), expected.getId())
+                || !Objects.equals(current.getVersion(), expected.getVersion())
+                || current.getCoveredThroughSequence() != expected.getCoveredThroughSequence()) {
+            throw new ApiException(AiChatErrorCode.AI_CHAT_SUMMARY_CONFLICT);
+        }
+        long covered = current == null ? 0 : current.getCoveredThroughSequence();
+        var boundary = messages.findByConversationIdAndSequenceNumber(scope.conversationId(), throughSequence)
+                .orElseThrow(() -> new ApiException(AiChatErrorCode.AI_CHAT_TRACE_INVALID));
+        var boundaryRun = runs.findOwnedById(boundary.getRunId(), scope.ownerId())
+                .orElseThrow(() -> new ApiException(AiChatErrorCode.AI_CHAT_NOT_FOUND));
+        var last = messages.findFirstByRunIdOrderBySequenceNumberDesc(boundary.getRunId()).orElseThrow();
+        if (throughSequence <= covered || boundaryRun.getStatus() != AiChatRun.Status.COMPLETED
+                || boundary.getRole() != AiMessage.Role.ASSISTANT || last.getSequenceNumber() != throughSequence) {
+            throw new ApiException(AiChatErrorCode.AI_CHAT_TRACE_INVALID);
+        }
+        if (current == null) current = AiContextSnapshot.create(scope.conversationId(), summary, throughSequence, estimatedTokens);
+        else current.replace(summary, throughSequence, estimatedTokens);
+        snapshots.saveAndFlush(current);
     }
 
     public void appendToolCalls(AiChatRunContext scope, AssistantMessage assistant) {

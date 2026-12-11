@@ -21,6 +21,8 @@ public interface AiMessageRepository extends JpaRepository<AiMessage, UUID> {
 
     List<AiMessage> findByRunIdOrderBySequenceNumberAsc(UUID runId);
 
+    Optional<AiMessage> findFirstByRunIdOrderBySequenceNumberDesc(UUID runId);
+
     Optional<AiMessage> findByConversationIdAndSequenceNumber(UUID conversationId, long sequenceNumber);
 
     @Query("""
