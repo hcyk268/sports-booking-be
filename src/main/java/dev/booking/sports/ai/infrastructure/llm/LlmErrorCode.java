@@ -4,6 +4,13 @@ import org.springframework.http.HttpStatus;
 
 import dev.booking.sports.shared.exception.ErrorCode;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
+
+@Getter
+@Accessors(fluent = true)
+@RequiredArgsConstructor
 public enum LlmErrorCode implements ErrorCode {
     LLM_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "LLM is not enabled"),
     LLM_UPSTREAM_ERROR(HttpStatus.BAD_GATEWAY, "The AI provider request failed"),
@@ -15,14 +22,7 @@ public enum LlmErrorCode implements ErrorCode {
     LLM_INVALID_RESPONSE(HttpStatus.BAD_GATEWAY, "The AI provider did not return a usable response");
 
     private final HttpStatus status;
-    private final String message;
-
-    LlmErrorCode(HttpStatus status, String message) {
-        this.status = status;
-        this.message = message;
-    }
+    private final String defaultMessage;
 
     public String code() { return name(); }
-    public HttpStatus status() { return status; }
-    public String defaultMessage() { return message; }
 }

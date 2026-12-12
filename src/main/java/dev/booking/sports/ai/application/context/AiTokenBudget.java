@@ -12,16 +12,14 @@ import org.springframework.ai.util.JacksonUtils;
 
 import dev.booking.sports.ai.config.AiContextProperties;
 
+import lombok.RequiredArgsConstructor;
+
 /** Token estimates include protocol overhead; toolContext is server-only and is never counted or serialized. */
+@RequiredArgsConstructor
 public final class AiTokenBudget {
 
     private final AiContextProperties properties;
     private final TokenCountEstimator estimator;
-
-    public AiTokenBudget(AiContextProperties properties, TokenCountEstimator estimator) {
-        this.properties = properties;
-        this.estimator = estimator;
-    }
 
     public AiContextProperties properties() { return properties; }
 

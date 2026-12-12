@@ -228,6 +228,46 @@ class AiChatServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void admitsOnlyOneConcurrentMessageWhenOneDailySlotRemains() throws Exception {
+        for (int i = 0; i < 19; i++) {
+            var prepared = chat.prepare(request(null, "Xin chào"));
+            store.complete(prepared.started().scope(), "OK");
+        }
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var start = new CountDownLatch(1);
+            var completed = new ExecutorCompletionService<String>(executor);
+            for (int i = 0; i < 2; i++) completed.submit(() -> {
+                start.await();
+                try { return chat.chat(request(null, "Thêm tin nhắn")).status().name(); }
+                catch (ApiException failure) { return failure.getErrorCode().code(); }
+            });
+            start.countDown();
+            assertThat(List.of(completed.poll(15, TimeUnit.SECONDS).get(), completed.poll(15, TimeUnit.SECONDS).get()))
+                    .containsExactlyInAnyOrder("COMPLETED", "AI_CHAT_DAILY_LIMIT_EXCEEDED");
+        }
+        assertThat(REQUESTS).hasSize(1);
+        assertThat(jdbc.queryForObject("select count(*) from ai_conversations where owner_id=?", Long.class, owner)).isEqualTo(20);
+    }
+
+    @Test
+    void countsOnlyRunsStartedWithinTheVietnamCalendarDayIncludingFailedRuns() {
+        for (int i = 0; i < 20; i++) {
+            var prepared = chat.prepare(request(null, "Xin chào"));
+            store.fail(prepared.started().scope(), "TEST_FAILURE");
+        }
+        assertCode(() -> chat.prepare(request(null, "Đã hết lượt")), AiChatErrorCode.AI_CHAT_DAILY_LIMIT_EXCEEDED);
+        var dayStart = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"))
+                .atStartOfDay(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant();
+        var previousDay = java.sql.Timestamp.from(dayStart.minusSeconds(1));
+        jdbc.update("""
+                update ai_chat_runs set started_at=?, finished_at=?
+                where conversation_id in (select id from ai_conversations where owner_id=?)
+                """, previousDay, previousDay, owner);
+        assertThat(chat.chat(request(null, "Ngày mới" )).status()).isEqualTo(AiChatRun.Status.COMPLETED);
+        assertThat(REQUESTS).hasSize(1);
+    }
+
+    @Test
     void compactsToolHistoryThroughNativeStructuredOutputAndMergesTheNextSummaryIncrementally() {
         when(courts.getSearchOptions()).thenReturn(new CourtDiscoveryFacade.SearchOptions(List.of(), List.of("Hà Nội")));
         String summary = "Ưu tiên sân cầu lông ở Hà Nội, chưa đặt sân.";

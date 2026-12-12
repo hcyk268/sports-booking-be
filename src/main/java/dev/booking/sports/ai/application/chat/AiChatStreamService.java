@@ -18,8 +18,12 @@ import dev.booking.sports.identity.publicapi.StreamSessionVerifier;
 import dev.booking.sports.shared.exception.ApiException;
 import jakarta.annotation.PreDestroy;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+
 /** Request-bound progress stream. Disconnecting stops delivery while the owned run continues to persistence. */
 @Service
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class AiChatStreamService {
     private static final int MAX_ACTIVE = 32;
     private static final int MAX_PER_USER = 2;
@@ -36,11 +40,6 @@ public class AiChatStreamService {
     @Autowired
     public AiChatStreamService(AiChatService chat, StreamSessionVerifier sessions) {
         this(chat, sessions, Executors.newVirtualThreadPerTaskExecutor(), Executors.newVirtualThreadPerTaskExecutor(), SseEmitter::new);
-    }
-
-    AiChatStreamService(AiChatService chat, StreamSessionVerifier sessions, ExecutorService workers,
-            ExecutorService writers, LongFunction<SseEmitter> emitters) {
-        this.chat = chat; this.sessions = sessions; this.workers = workers; this.writers = writers; this.emitters = emitters;
     }
 
     public SseEmitter open(AiChatRequest request, String authorization) {

@@ -27,5 +27,8 @@ public interface BookingPaymentFacade {
     /** Locks the booking until the caller's transaction commits; verifies cancellation before payment cleanup. */
     boolean lockCancelledBooking(UUID bookingId);
 
+    /** Locks the booking and verifies expiry before the caller releases pending financial state. */
+    boolean lockExpiredBooking(UUID bookingId);
+
     boolean confirmPayment(UUID bookingId, Instant now);
 }

@@ -13,7 +13,10 @@ import org.springframework.ai.chat.model.ChatResponse;
 import dev.booking.sports.shared.exception.ApiException;
 import dev.booking.sports.ai.api.dto.AiChatEvent;
 
+import lombok.RequiredArgsConstructor;
+
 /** One instance per run; no thread-local or mutable conversation data on shared model beans. */
+@RequiredArgsConstructor
 public final class AiChatTrace {
     public static final String KEY = "aiChatTrace";
     private final AiChatRunContext scope;
@@ -23,10 +26,6 @@ public final class AiChatTrace {
     private final HashSet<String> seen = new HashSet<>();
 
     public AiChatTrace(AiChatRunContext scope, AiChatStore store) { this(scope, store, event -> { }); }
-
-    public AiChatTrace(AiChatRunContext scope, AiChatStore store, Consumer<AiChatEvent> events) {
-        this.scope = scope; this.store = store; this.events = events;
-    }
 
     public synchronized void assistant(ChatResponse response) {
         if (response == null || response.getResults().isEmpty()) return;

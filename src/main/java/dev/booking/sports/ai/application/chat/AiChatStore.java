@@ -1,6 +1,7 @@
 package dev.booking.sports.ai.application.chat;
 
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -60,11 +61,23 @@ public class AiChatStore {
                 List.of(AiChatRun.Status.PENDING, AiChatRun.Status.RUNNING)).isPresent()) {
             throw new ApiException(AiChatErrorCode.AI_CHAT_BUSY);
         }
+        checkDailyLimit(ownerId);
         var run = AiChatRun.pending(conversation, request.clientMessageId(), hash);
         run.start(clock.instant());
         runs.saveAndFlush(run);
         messages.save(AiMessage.user(run, conversation.reserveMessageSequence(), request.message()));
         return new Started(new AiChatRunContext(conversationId, run.getId(), ownerId), true);
+    }
+
+    private void checkDailyLimit(UUID ownerId) {
+        // Serialize admissions across this user's conversations until this short transaction commits.
+        runs.lockDailyLimit(ownerId);
+        var zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        var today = clock.instant().atZone(zone).toLocalDate();
+        var start = today.atStartOfDay(zone).toInstant();
+        var end = today.plusDays(1).atStartOfDay(zone).toInstant();
+        long used = runs.countDailyMessages(ownerId, start, end);
+        if (used >= 20) throw new ApiException(AiChatErrorCode.AI_CHAT_DAILY_LIMIT_EXCEEDED);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)

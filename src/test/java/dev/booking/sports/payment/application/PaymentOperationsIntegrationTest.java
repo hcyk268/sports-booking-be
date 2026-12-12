@@ -2,6 +2,7 @@ package dev.booking.sports.payment.application;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -53,6 +54,12 @@ class PaymentOperationsIntegrationTest extends BaseIntegrationTest {
     @Autowired PaymentInboxWorker worker;
     @Autowired SePayIpnService ipn;
     @Autowired PaymentLockManager locks;
+    @Autowired PaymentExpiryService paymentExpiry;
+    @Autowired dev.booking.sports.booking.application.BookingExpiryService bookingExpiry;
+    @Autowired org.springframework.amqp.rabbit.core.RabbitTemplate rabbit;
+    @Autowired org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry listeners;
+    @Autowired dev.booking.sports.shared.outbox.OutboxRepository outbox;
+    @Autowired dev.booking.sports.booking.infrastructure.outbox.BookingOutboxPublicationHandler bookingPublisher;
     @MockitoBean SePayOrderClient gateway;
     UUID actor, booking, court, payment, attempt, receipt;
     String invoice, gatewayOrder, transactionId;
@@ -299,6 +306,200 @@ class PaymentOperationsIntegrationTest extends BaseIntegrationTest {
 
     void gatewayReturns(SePayOrderClient.Snapshot response) {
         when(gateway.find(PaymentEnvironment.SANDBOX,"merchant",invoice)).thenReturn(Optional.of(response));
+    }
+
+    void setExpiryDeadline(Instant deadline) {
+        var value = Timestamp.from(deadline);
+        jdbc.update("update bookings set hold_expires_at=? where id=?", value, booking);
+        jdbc.update("update payments set expires_at=? where id=?", value, payment);
+        jdbc.update("update payment_attempts set expires_at=? where id=?", value, attempt);
+    }
+
+    @Test
+    void expiresPaymentAndActiveAttemptOnlyAfterBookingSettlementGrace() {
+        setExpiryDeadline(Instant.now().minusSeconds(30));
+        bookingExpiry.expireBatch(1000);
+        paymentExpiry.expire(booking);
+        assertThat(payments.findById(payment).orElseThrow().getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(attempts.findById(attempt).orElseThrow().getStatus()).isEqualTo(PaymentAttemptStatus.PREPARED);
+
+        setExpiryDeadline(Instant.now().minusSeconds(300));
+        bookingExpiry.expireBatch(1000);
+        paymentExpiry.expire(booking);
+        paymentExpiry.expire(booking);
+        assertThat(jdbc.queryForObject("select status from bookings where id=?", String.class, booking)).isEqualTo("EXPIRED");
+        assertThat(payments.findById(payment).orElseThrow().getStatus()).isEqualTo(PaymentStatus.EXPIRED);
+        assertThat(attempts.findById(attempt).orElseThrow().getStatus()).isEqualTo(PaymentAttemptStatus.EXPIRED);
+        assertThat(jdbc.queryForObject("select count(*) from payment_status_history where payment_id=? and to_status='EXPIRED'",
+                Integer.class, payment)).isEqualTo(1);
+    }
+
+    @Test
+    void onTimeReceiptWithinGraceWinsWhileExpiryRunsConcurrently() throws Exception {
+        setExpiryDeadline(Instant.now().minusSeconds(30));
+        now = Instant.now().minusSeconds(60);
+        var response = snapshot("CAPTURED", "APPROVED");
+        ipn.receive("test-secret", mapper.writeValueAsString(new SePayIpnRequest(now.getEpochSecond(), "ORDER_PAID",
+                response.order(), response.transactions().getFirst(), null)));
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var start = new CountDownLatch(1);
+            var settlement = pool.submit(() -> { start.await(); worker.runBatch(); return null; });
+            var expiration = pool.submit(() -> {
+                start.await(); bookingExpiry.expireBatch(1000); paymentExpiry.expire(booking); return null;
+            });
+            start.countDown();
+            settlement.get(15, TimeUnit.SECONDS);
+            expiration.get(15, TimeUnit.SECONDS);
+        }
+        paymentExpiry.expire(booking); // A stale candidate must not overwrite a settled payment.
+        assertThat(payments.findById(payment).orElseThrow().getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(attempts.findById(attempt).orElseThrow().getStatus()).isEqualTo(PaymentAttemptStatus.SUCCEEDED);
+        assertThat(jdbc.queryForObject("select status from bookings where id=?", String.class, booking)).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    void receiptAfterLocalExpiryIsRecordedForReviewWithoutReopeningPayment() throws Exception {
+        setExpiryDeadline(Instant.now().minusSeconds(300));
+        bookingExpiry.expireBatch(1000);
+        paymentExpiry.expire(booking);
+        now = Instant.now().minusSeconds(360);
+        var response = snapshot("CAPTURED", "APPROVED");
+        ipn.receive("test-secret", mapper.writeValueAsString(new SePayIpnRequest(now.getEpochSecond(), "ORDER_PAID",
+                response.order(), response.transactions().getFirst(), null)));
+        worker.runBatch();
+        var money = receipts.findByProviderAndEnvironmentAndMerchantIdAndProviderTransactionId(
+                PaymentProvider.SEPAY, PaymentEnvironment.SANDBOX, "merchant", transactionId).orElseThrow();
+        assertThat(money.getResolutionStatus()).isEqualTo(PaymentResolutionStatus.REVIEW_REQUIRED);
+        assertThat(money.getPaymentId()).isEqualTo(payment);
+        assertThat(payments.findById(payment).orElseThrow().getStatus()).isEqualTo(PaymentStatus.EXPIRED);
+        assertThat(attempts.findById(attempt).orElseThrow().getStatus()).isEqualTo(PaymentAttemptStatus.SUCCEEDED);
+        assertThat(jdbc.queryForObject("select status from bookings where id=?", String.class, booking)).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void concurrentExpiryOfUnknownAttemptWritesOneHistory() throws Exception {
+        setExpiryDeadline(Instant.now().minusSeconds(300));
+        jdbc.update("update payment_attempts set status='UNKNOWN' where id=?", attempt);
+        bookingExpiry.expireBatch(1000);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var start = new CountDownLatch(1);
+            var first = pool.submit(() -> { start.await(); paymentExpiry.expire(booking); return null; });
+            var second = pool.submit(() -> { start.await(); paymentExpiry.expire(booking); return null; });
+            start.countDown();
+            first.get(15, TimeUnit.SECONDS);
+            second.get(15, TimeUnit.SECONDS);
+        }
+        assertThat(attempts.findById(attempt).orElseThrow().getStatus()).isEqualTo(PaymentAttemptStatus.EXPIRED);
+        assertThat(jdbc.queryForObject("select count(*) from payment_status_history where payment_id=? and to_status='EXPIRED'",
+                Integer.class, payment)).isEqualTo(1);
+    }
+
+    @Test
+    void attemptFailureRollsBackPaymentExpiryAndHistory() {
+        setExpiryDeadline(Instant.now().minusSeconds(300));
+        bookingExpiry.expireBatch(1000);
+        jdbc.update("update payment_attempts set expires_at=? where id=?", Timestamp.from(Instant.now().plusSeconds(600)), attempt);
+        assertThatThrownBy(() -> paymentExpiry.expire(booking)).isInstanceOf(IllegalStateException.class);
+        assertThat(payments.findById(payment).orElseThrow().getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(attempts.findById(attempt).orElseThrow().getStatus()).isEqualTo(PaymentAttemptStatus.PREPARED);
+        assertThat(jdbc.queryForObject("select count(*) from payment_status_history where payment_id=? and to_status='EXPIRED'",
+                Integer.class, payment)).isZero();
+        setExpiryDeadline(Instant.now().minusSeconds(300));
+        paymentExpiry.expire(booking);
+    }
+
+    @Test
+    void bookingExpiryOutboxFansOutToPaymentAndNotificationsAndDuplicateIsSafe() throws Exception {
+        String queue = dev.booking.sports.payment.infrastructure.messaging.BookingExpiryRabbitConfig.QUEUE;
+        String notifications = dev.booking.sports.notification.config.BookingNotificationRabbitConfig.QUEUE;
+        var admin = new org.springframework.amqp.rabbit.core.RabbitAdmin(rabbit);
+        admin.purgeQueue(queue);
+        admin.purgeQueue(notifications);
+        admin.purgeQueue(dev.booking.sports.booking.infrastructure.messaging.BookingRabbitConfig.EVENT_QUEUE);
+        setExpiryDeadline(Instant.now().minusSeconds(300));
+        bookingExpiry.expireBatch(1000);
+        var eventId = jdbc.queryForObject("select event_id from outbox_events where aggregate_id=? and event_type='booking.expired'",
+                UUID.class, booking.toString());
+        var event = outbox.findById(eventId).orElseThrow();
+        var listener = listeners.getListenerContainer("bookingPaymentExpiryConsumer");
+        listener.start();
+        try {
+            bookingPublisher.publish(event);
+            bookingPublisher.publish(event);
+            await().atMost(java.time.Duration.ofSeconds(15)).untilAsserted(() -> {
+                assertThat(payments.findById(payment).orElseThrow().getStatus()).isEqualTo(PaymentStatus.EXPIRED);
+                assertThat(attempts.findById(attempt).orElseThrow().getStatus()).isEqualTo(PaymentAttemptStatus.EXPIRED);
+            });
+            paymentExpiry.expire(booking);
+            assertThat(jdbc.queryForObject("select count(*) from payment_status_history where payment_id=? and to_status='EXPIRED'",
+                    Integer.class, payment)).isEqualTo(1);
+            var notification = rabbit.receive(notifications, 5000);
+            assertThat(notification).isNotNull();
+            assertThat(mapper.readTree(notification.getBody()).path("eventId").asText()).isEqualTo(eventId.toString());
+            var retained = rabbit.receive(dev.booking.sports.booking.infrastructure.messaging.BookingRabbitConfig.EVENT_QUEUE, 5000);
+            assertThat(retained).isNotNull();
+            assertThat(mapper.readTree(retained.getBody()).path("eventId").asText()).isEqualTo(eventId.toString());
+        } finally {
+            listener.stop();
+            admin.purgeQueue(queue);
+        }
+    }
+
+    @Test
+    void expiryConsumerRetriesRolledBackTransactionAndThenExpiresPayment() throws Exception {
+        String queue = dev.booking.sports.payment.infrastructure.messaging.BookingExpiryRabbitConfig.QUEUE;
+        String retry = dev.booking.sports.payment.infrastructure.messaging.BookingExpiryRabbitConfig.retryQueue(1);
+        var admin = new org.springframework.amqp.rabbit.core.RabbitAdmin(rabbit);
+        admin.purgeQueue(queue);
+        admin.purgeQueue(retry);
+        setExpiryDeadline(Instant.now().minusSeconds(300));
+        bookingExpiry.expireBatch(1000);
+        var eventId = jdbc.queryForObject("select event_id from outbox_events where aggregate_id=? and event_type='booking.expired'",
+                UUID.class, booking.toString());
+        jdbc.update("update payment_attempts set expires_at=? where id=?", Timestamp.from(Instant.now().plusSeconds(600)), attempt);
+        var listener = listeners.getListenerContainer("bookingPaymentExpiryConsumer");
+        listener.start();
+        try {
+            bookingPublisher.publish(outbox.findById(eventId).orElseThrow());
+            await().atMost(java.time.Duration.ofSeconds(8)).untilAsserted(() ->
+                    assertThat(admin.getQueueInfo(retry).getMessageCount()).isEqualTo(1));
+            assertThat(payments.findById(payment).orElseThrow().getStatus()).isEqualTo(PaymentStatus.PENDING);
+            assertThat(jdbc.queryForObject("select count(*) from payment_status_history where payment_id=? and to_status='EXPIRED'",
+                    Integer.class, payment)).isZero();
+            setExpiryDeadline(Instant.now().minusSeconds(300));
+            await().atMost(java.time.Duration.ofSeconds(20)).untilAsserted(() ->
+                    assertThat(payments.findById(payment).orElseThrow().getStatus()).isEqualTo(PaymentStatus.EXPIRED));
+            assertThat(attempts.findById(attempt).orElseThrow().getStatus()).isEqualTo(PaymentAttemptStatus.EXPIRED);
+        } finally {
+            listener.stop();
+            admin.purgeQueue(queue);
+            admin.purgeQueue(retry);
+        }
+    }
+
+    @Test
+    void malformedExpiryMessageGoesToDlqWithOriginalPayload() {
+        String queue = dev.booking.sports.payment.infrastructure.messaging.BookingExpiryRabbitConfig.QUEUE;
+        String dlq = dev.booking.sports.payment.infrastructure.messaging.BookingExpiryRabbitConfig.DLQ;
+        var admin = new org.springframework.amqp.rabbit.core.RabbitAdmin(rabbit);
+        admin.purgeQueue(queue);
+        admin.purgeQueue(dlq);
+        byte[] bytes = "{invalid".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var raw = new org.springframework.amqp.core.Message(bytes);
+        raw.getMessageProperties().setHeader("__TypeId__", "untrusted.ProducerType");
+        var listener = listeners.getListenerContainer("bookingPaymentExpiryConsumer");
+        listener.start();
+        try {
+            rabbit.send("", queue, raw);
+            var rejected = rabbit.receive(dlq, 5000);
+            assertThat(rejected).isNotNull();
+            assertThat(rejected.getBody()).containsExactly(bytes);
+            assertThat(payments.findById(payment).orElseThrow().getStatus()).isEqualTo(PaymentStatus.PENDING);
+        } finally {
+            listener.stop();
+            admin.purgeQueue(queue);
+            admin.purgeQueue(dlq);
+        }
     }
 
     @Test

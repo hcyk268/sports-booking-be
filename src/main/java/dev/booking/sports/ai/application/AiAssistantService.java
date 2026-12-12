@@ -8,18 +8,15 @@ import dev.booking.sports.ai.application.context.AiContextBuilder;
 import dev.booking.sports.ai.publicapi.AiAssistant;
 import dev.booking.sports.ai.tools.AiToolRegistry;
 
+import lombok.RequiredArgsConstructor;
+
 @Service
+@RequiredArgsConstructor
 public class AiAssistantService implements AiAssistant {
 
     private final LlmClient llmClient;
     private final AiContextBuilder contextBuilder;
     private final AiToolRegistry tools;
-
-    public AiAssistantService(LlmClient llmClient, AiContextBuilder contextBuilder, AiToolRegistry tools) {
-        this.llmClient = llmClient;
-        this.contextBuilder = contextBuilder;
-        this.tools = tools;
-    }
 
     @Override
     public String chat(String message) {

@@ -15,9 +15,11 @@ import dev.booking.sports.ai.application.chat.AiChatRunContext;
 import dev.booking.sports.booking.publicapi.BookingActionFacade;
 import dev.booking.sports.identity.publicapi.CurrentActor;
 
+import lombok.RequiredArgsConstructor;
+
+@RequiredArgsConstructor
 public final class CustomerActionTools {
     private final AiActionPreparationService preparation;
-    public CustomerActionTools(AiActionPreparationService preparation) { this.preparation = preparation; }
 
     public record RequestedSlot(String date, String startTime, String endTime) { }
 

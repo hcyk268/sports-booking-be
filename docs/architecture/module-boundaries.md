@@ -52,7 +52,12 @@ verifies the cancelled booking through `lockCancelledBooking` before updating pa
 Payment must not write booking tables directly.
 
 Payment query repositories currently join booking/court tables through read-only
-projections for visibility filtering. This is explicit schema coupling; new access
+projections for visibility filtering.
+Expiry events are revalidated through `lockExpiredBooking` before financial writes;
+the payment and active attempts expire together after booking expiry/settlement grace.
+Normal expiry consumes `booking.expired` through a payment-owned RabbitMQ queue,
+with transactional processing before ACK and confirmed retry/DLQ recovery.
+This is explicit schema coupling; new access
 should use narrow public facades rather than extend that coupling implicitly.
 
 ### AI assistance

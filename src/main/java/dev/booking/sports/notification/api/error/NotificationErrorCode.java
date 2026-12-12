@@ -4,6 +4,13 @@ import org.springframework.http.HttpStatus;
 
 import dev.booking.sports.shared.exception.ErrorCode;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
+
+@Getter
+@Accessors(fluent = true)
+@RequiredArgsConstructor
 public enum NotificationErrorCode implements ErrorCode {
     NOTIFICATION_STREAM_LIMIT(HttpStatus.TOO_MANY_REQUESTS, "Notification stream connection limit reached"),
     NOTIFICATION_STREAM_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Notification stream is unavailable"),
@@ -12,25 +19,10 @@ public enum NotificationErrorCode implements ErrorCode {
             "Page must be non-negative and size must be between 1 and 100");
 
     private final HttpStatus status;
-    private final String message;
-
-    NotificationErrorCode(HttpStatus status, String message) {
-        this.status = status;
-        this.message = message;
-    }
+    private final String defaultMessage;
 
     @Override
     public String code() {
         return name();
-    }
-
-    @Override
-    public HttpStatus status() {
-        return status;
-    }
-
-    @Override
-    public String defaultMessage() {
-        return message;
     }
 }

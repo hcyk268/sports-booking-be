@@ -23,17 +23,16 @@ import dev.booking.sports.shared.exception.ApiException;
 import jakarta.validation.Validator;
 import tools.jackson.core.JacksonException;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+
 /** Shared transport/model; prompts and conversation state belong to each caller. */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class LlmClient {
 
     private static final CallAdvisor STRUCTURED_RESPONSE_VALIDATION = new StructuredResponseValidation();
     private final ObjectProvider<ChatClient> chatClients;
     private final Validator outputValidator;
-
-    LlmClient(ObjectProvider<ChatClient> chatClients, Validator outputValidator) {
-        this.chatClients = chatClients;
-        this.outputValidator = outputValidator;
-    }
 
     public String chat(String message) {
         Assert.hasText(message, "message must not be blank");

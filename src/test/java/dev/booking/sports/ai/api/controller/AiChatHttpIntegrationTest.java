@@ -134,6 +134,28 @@ class AiChatHttpIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void limitsNewMessagesAcrossConversationsForRestAndSseButAllowsReplay() throws Exception {
+        String firstBody = input(null, UUID.randomUUID(), "Xin chào");
+        var first = data(send("POST", "/chat", firstBody, token, "application/json"));
+        for (int i = 1; i < 20; i++) {
+            data(send("POST", "/chat", input(null, UUID.randomUUID(), "Xin chào"), token, "application/json"));
+        }
+        for (String path : List.of("/chat", "/chat/stream")) {
+            var rejected = send("POST", path, input(null, UUID.randomUUID(), "Thêm tin nhắn"), token,
+                    path.endsWith("stream") ? "text/event-stream" : "application/json");
+            assertThat(rejected.statusCode()).isEqualTo(429);
+            assertThat(rejected.headers().firstValue("content-type").orElseThrow()).startsWith("application/json");
+            assertThat(JSON.readTree(rejected.body()).path("code").asText()).isEqualTo("AI_CHAT_DAILY_LIMIT_EXCEEDED");
+            assertThat(JSON.readTree(rejected.body()).path("message").asText()).contains("đạt giới hạn 20 tin nhắn hôm nay");
+        }
+        assertThat(data(send("POST", "/chat", firstBody, token, "application/json"))).isEqualTo(first);
+        assertThat(REQUESTS).hasSize(20);
+        assertThat(jdbc.queryForObject("select count(*) from ai_conversations where owner_id=?", Long.class, owner)).isEqualTo(20);
+        String otherToken = access(user(), UUID.randomUUID().toString());
+        data(send("POST", "/chat", input(null, UUID.randomUUID(), "Xin chào"), otherToken, "application/json"));
+    }
+
+    @Test
     void sendsToolProgressBeforeTheFinalModelResponseAndReplaysThePersistedResult() throws Exception {
         when(courts.getSearchOptions()).thenReturn(new CourtDiscoveryFacade.SearchOptions(List.of(), List.of("Hà Nội")));
         var release = gate();

@@ -4,6 +4,13 @@ import org.springframework.http.HttpStatus;
 
 import dev.booking.sports.shared.exception.ErrorCode;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
+
+@Getter
+@Accessors(fluent = true)
+@RequiredArgsConstructor
 public enum CourtErrorCode implements ErrorCode {
 
     SPORT_NOT_FOUND(
@@ -71,25 +78,10 @@ public enum CourtErrorCode implements ErrorCode {
             "Date is required for time or price filters; provide both startTime and endTime in whole minutes, start before end, and a non-negative ordered price range");
 
     private final HttpStatus status;
-    private final String message;
-
-    CourtErrorCode(HttpStatus status, String message) {
-        this.status = status;
-        this.message = message;
-    }
+    private final String defaultMessage;
 
     @Override
     public String code() {
         return name();
-    }
-
-    @Override
-    public HttpStatus status() {
-        return status;
-    }
-
-    @Override
-    public String defaultMessage() {
-        return message;
     }
 }

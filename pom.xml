@@ -31,6 +31,7 @@
 		<java.version>21</java.version>
 		<spring-ai.version>2.0.2</spring-ai.version>
 		<springdoc-openapi.version>3.1.1</springdoc-openapi.version>
+		<swagger-annotations.version>2.2.55</swagger-annotations.version>
 		<jjwt.version>0.12.6</jjwt.version>
 		<sendgrid.version>4.10.3</sendgrid.version>
 		<aws-sdk.version>2.29.52</aws-sdk.version>
@@ -43,6 +44,13 @@
 
 	<dependencyManagement>
 		<dependencies>
+			<!-- Match Springdoc's swagger-core-jakarta; Spring AI brings older annotations. -->
+			<dependency>
+				<groupId>io.swagger.core.v3</groupId>
+				<artifactId>swagger-annotations-jakarta</artifactId>
+				<version>${swagger-annotations.version}</version>
+			</dependency>
+
 			<dependency>
 				<groupId>org.springframework.ai</groupId>
 				<artifactId>spring-ai-bom</artifactId>
@@ -79,6 +87,13 @@
 		<dependency>
 			<groupId>org.springframework.ai</groupId>
 			<artifactId>spring-ai-openai</artifactId>
+			<exclusions>
+				<!-- Both annotation artifacts define the same io.swagger.v3.oas classes. -->
+				<exclusion>
+					<groupId>io.swagger.core.v3</groupId>
+					<artifactId>swagger-annotations</artifactId>
+				</exclusion>
+			</exclusions>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.ai</groupId>

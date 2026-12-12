@@ -13,14 +13,12 @@ import dev.booking.sports.booking.publicapi.BookingCustomerFacade;
 import dev.booking.sports.court.publicapi.CourtDiscoveryFacade;
 import dev.booking.sports.shared.api.PageResponse;
 
+import lombok.RequiredArgsConstructor;
+
+@RequiredArgsConstructor
 public final class CourtQueryTools {
     private final CourtDiscoveryFacade courts;
     private final BookingCustomerFacade bookings;
-
-    public CourtQueryTools(CourtDiscoveryFacade courts, BookingCustomerFacade bookings) {
-        this.courts = courts;
-        this.bookings = bookings;
-    }
 
     @Tool(description = "List active sports and valid cities before choosing search filters. Public, read-only.")
     public AiToolResult<CourtDiscoveryFacade.SearchOptions> getSearchOptions() {

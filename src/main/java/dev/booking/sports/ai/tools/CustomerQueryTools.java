@@ -11,15 +11,13 @@ import dev.booking.sports.identity.publicapi.CurrentActor;
 import dev.booking.sports.payment.publicapi.PaymentCustomerFacade;
 import dev.booking.sports.shared.api.PageResponse;
 
+import lombok.RequiredArgsConstructor;
+
+@RequiredArgsConstructor
 public final class CustomerQueryTools {
     static final String ACTOR_CONTEXT_KEY = "verifiedActor";
     private final BookingCustomerFacade bookings;
     private final PaymentCustomerFacade payments;
-
-    public CustomerQueryTools(BookingCustomerFacade bookings, PaymentCustomerFacade payments) {
-        this.bookings = bookings;
-        this.payments = payments;
-    }
 
     @Tool(description = "List ONLY the current authenticated customer's own bookings. Customer identity is server-supplied.")
     public AiToolResult<PageResponse<BookingCustomerFacade.BookingDetails>> listMyBookings(

@@ -17,12 +17,13 @@ import org.springframework.core.Ordered;
 import dev.booking.sports.ai.application.context.AiTokenBudget;
 import dev.booking.sports.shared.exception.ApiException;
 
+import lombok.RequiredArgsConstructor;
+
 /** Runs inside the tool loop, immediately before each upstream request, including streaming requests. */
+@RequiredArgsConstructor
 public final class AiContextBudgetAdvisor implements BaseAdvisor {
 
     private final AiTokenBudget budget;
-
-    public AiContextBudgetAdvisor(AiTokenBudget budget) { this.budget = budget; }
 
     @Override
     public int getOrder() { return Ordered.LOWEST_PRECEDENCE - 1000; }

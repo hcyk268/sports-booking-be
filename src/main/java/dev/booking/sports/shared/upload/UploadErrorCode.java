@@ -3,6 +3,13 @@ package dev.booking.sports.shared.upload;
 import org.springframework.http.HttpStatus;
 import dev.booking.sports.shared.exception.ErrorCode;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
+
+@Getter
+@Accessors(fluent = true)
+@RequiredArgsConstructor
 public enum UploadErrorCode implements ErrorCode {
     UPLOAD_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Object storage is not configured or is unavailable"),
     UPLOAD_NOT_FOUND(HttpStatus.NOT_FOUND, "Upload does not exist"),
@@ -14,9 +21,6 @@ public enum UploadErrorCode implements ErrorCode {
     UPLOAD_LIMIT(HttpStatus.TOO_MANY_REQUESTS, "Too many unfinished uploads; retry later");
 
     private final HttpStatus status;
-    private final String message;
-    UploadErrorCode(HttpStatus status, String message) { this.status = status; this.message = message; }
+    private final String defaultMessage;
     public String code() { return name(); }
-    public HttpStatus status() { return status; }
-    public String defaultMessage() { return message; }
 }
