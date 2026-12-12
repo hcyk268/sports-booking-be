@@ -1,5 +1,8 @@
 package dev.booking.sports.notification.email;
 
+import lombok.Getter;
+
+@Getter
 public class EmailDeliveryException extends RuntimeException {
 	private final boolean retryable;
 
@@ -16,6 +19,4 @@ public class EmailDeliveryException extends RuntimeException {
 		super(message, cause);
 		this.retryable = true;
 	}
-
-	public boolean isRetryable() { return retryable; }
 }

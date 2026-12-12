@@ -4,6 +4,13 @@ import org.springframework.http.HttpStatus;
 
 import dev.booking.sports.shared.exception.ErrorCode;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
+
+@Getter
+@Accessors(fluent = true)
+@RequiredArgsConstructor
 public enum AuthErrorCode implements ErrorCode {
 
 	EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "Email is already registered"),
@@ -47,23 +54,8 @@ public enum AuthErrorCode implements ErrorCode {
 	private final HttpStatus status;
 	private final String defaultMessage;
 
-	AuthErrorCode(HttpStatus status, String defaultMessage) {
-		this.status = status;
-		this.defaultMessage = defaultMessage;
-	}
-
 	@Override
 	public String code() {
 		return name();
-	}
-
-	@Override
-	public HttpStatus status() {
-		return status;
-	}
-
-	@Override
-	public String defaultMessage() {
-		return defaultMessage;
 	}
 }

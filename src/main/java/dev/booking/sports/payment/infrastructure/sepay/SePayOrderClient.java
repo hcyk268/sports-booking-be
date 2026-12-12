@@ -20,7 +20,12 @@ import dev.booking.sports.shared.exception.ApiException;
 import tools.jackson.databind.ObjectMapper;
 import static dev.booking.sports.payment.api.error.PaymentErrorCode.*;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+
+/** The generated package-private constructor supplies the test transport seam. */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class SePayOrderClient {
     private final SePayProperties properties;
     private final ObjectMapper mapper;
@@ -34,15 +39,6 @@ public class SePayOrderClient {
                 .followRedirects(HttpClient.Redirect.NEVER).build(),
                 URI.create(properties.environment() == PaymentEnvironment.SANDBOX
                         ? "https://pgapi-sandbox.sepay.vn" : "https://pgapi.sepay.vn"), Duration.ofSeconds(10));
-    }
-
-    // Package-private transport seam: production hosts cannot be overridden by API input.
-    SePayOrderClient(SePayProperties properties, ObjectMapper mapper, HttpClient client, URI base, Duration timeout) {
-        this.properties = properties;
-        this.mapper = mapper;
-        this.client = client;
-        this.base = base;
-        this.timeout = timeout;
     }
 
     public Optional<Snapshot> find(PaymentEnvironment environment, String merchant, String invoice) {

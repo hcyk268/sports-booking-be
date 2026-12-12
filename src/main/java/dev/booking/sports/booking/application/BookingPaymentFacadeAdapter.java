@@ -50,6 +50,14 @@ class BookingPaymentFacadeAdapter implements BookingPaymentFacade {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockExpiredBooking(UUID bookingId) {
+        return bookingRepository.findByIdForUpdate(bookingId)
+                .map(booking -> booking.getStatus() == BookingStatus.EXPIRED)
+                .orElse(false);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public boolean confirmPayment(UUID bookingId, Instant now) {
         var booking = bookingRepository.findWithSlotsById(bookingId).orElseThrow();
         if (!snapshot(booking).awaitingPayment() || booking.getHoldExpiresAt() == null

@@ -4,6 +4,13 @@ import org.springframework.http.HttpStatus;
 
 import dev.booking.sports.shared.exception.ErrorCode;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
+
+@Getter
+@Accessors(fluent = true)
+@RequiredArgsConstructor
 public enum BookingErrorCode implements ErrorCode {
 
     BOOKING_NOT_FOUND(HttpStatus.NOT_FOUND, "Booking does not exist"),
@@ -29,25 +36,10 @@ public enum BookingErrorCode implements ErrorCode {
     INVALID_BOOKING_PAGINATION(HttpStatus.BAD_REQUEST, "Page must be non-negative and size must be between 1 and 100");
 
     private final HttpStatus status;
-    private final String message;
-
-    BookingErrorCode(HttpStatus status, String message) {
-        this.status = status;
-        this.message = message;
-    }
+    private final String defaultMessage;
 
     @Override
     public String code() {
         return name();
-    }
-
-    @Override
-    public HttpStatus status() {
-        return status;
-    }
-
-    @Override
-    public String defaultMessage() {
-        return message;
     }
 }

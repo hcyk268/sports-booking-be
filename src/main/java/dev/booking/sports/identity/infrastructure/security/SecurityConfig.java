@@ -111,7 +111,8 @@ public class SecurityConfig {
                                 SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(request -> request.getDispatcherType() == jakarta.servlet.DispatcherType.ASYNC
-                                && request.getRequestURI().equals(request.getContextPath() + "/api/v1/notifications/stream"))
+                                && (request.getRequestURI().equals(request.getContextPath() + "/api/v1/notifications/stream")
+                                    || request.getRequestURI().equals(request.getContextPath() + "/api/v1/ai/chat/stream")))
                         .permitAll()
                         .requestMatchers(PUBLIC_AUTH_ENDPOINTS)
                         .permitAll()

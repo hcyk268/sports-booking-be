@@ -9,6 +9,9 @@ Sports Booking is a **Spring Boot modular monolith**. One application process se
 The implemented product scope includes identity and access management, court discovery and provider management, inbox/email notifications with SSE hints, shared image uploads, booking holds/queries/cancellation/completion, SePay checkout and IPN settlement, and completed-booking reviews. Court schedules describe operating hours, prices, and closures; booking creation checks occupancy before committing a hold. **Manual payment reconciliation, admin refund operations, and booking-aware public availability are not implemented yet.** An open schedule slot is not a reservation guarantee.
 
 The application uses Java 21, Spring Boot, Spring Data JPA, Spring Security, Flyway, PostgreSQL, Redis, RabbitMQ, SendGrid, and Cloudflare R2 or Amazon S3. Both storage providers can be disabled by configuration; upload initiation then returns an unavailable error.
+The optional `ai` module uses Spring AI 2.0.2 with an OpenAI-compatible Chat
+Completions endpoint and a server-owned assistant system prompt;
+see [AI configuration and usage](../guides/llm.md).
 
 ## 2. System context
 

@@ -129,6 +129,30 @@ depth before retrying. Existing successful delivery IDs continue to suppress sen
 Inspect malformed messages in RabbitMQ management before replaying them, as their
 payload is preserved rather than repaired by this endpoint.
 
+## Payment expiry
+
+`booking.expired` from `sports.booking` fans out to `sports.booking.events`,
+`sports.notification.booking`, and `sports.payment.booking-expired`. The expiry
+consumer checks the event version/aggregate/payload, locks booking before payment,
+and commits payment/active-attempt expiry and history before ACK. It preserves
+settled money and handles redelivery idempotently. No new expiry polling job runs.
+
+The payment expiry queue and its `.dlq` are quorum queues capped at 10,000 messages
+or 64 MiB, with `reject-publish`. Transient failures go to
+`sports.payment.booking-expired.retry.1`, `.retry.2`, `.retry.3` with delays of
+10 seconds, 60 seconds and 300 seconds. These quorum retry queues dead-letter
+through `sports.payment.booking-expiry` with routing key `booking.expired`.
+Invalid messages and failures after three retries go to
+`sports.payment.booking-expired.dlq`. Retry/DLQ publication must be confirmed
+before the source is ACKed; failed recovery NACKs/requeues the original delivery.
+Monitor DLQ depth and `payment.expiry_dead_lettered` logs, repair the cause and
+explicitly republish retained messages to the main queue. Ordinary retries do not
+reset the retry budget; no automatic DLQ replay endpoint is provided.
+
+Declare the new queues/bindings and start the payment consumer before relying on
+new expiry events. Previously published events are not retroactively routed into
+the new queue.
+
 ## Outbox retry and recovery
 
 Outbox retries use exponential backoff, default 5 seconds up to 5 minutes, configured

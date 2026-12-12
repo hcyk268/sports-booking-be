@@ -36,6 +36,18 @@ public class PaymentCreationTransaction {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public PaymentCheckoutResponse create(UUID customerId, UUID bookingId, String idempotencyKey,
             String requestHash, String paymentMethod) {
+        return createInternal(customerId, bookingId, idempotencyKey, requestHash, paymentMethod);
+    }
+
+    /** A confirmed AI action and the checkout must commit or roll back together. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PaymentCheckoutResponse createInTransaction(UUID customerId, UUID bookingId, String idempotencyKey,
+            String requestHash, String paymentMethod) {
+        return createInternal(customerId, bookingId, idempotencyKey, requestHash, paymentMethod);
+    }
+
+    private PaymentCheckoutResponse createInternal(UUID customerId, UUID bookingId, String idempotencyKey,
+            String requestHash, String paymentMethod) {
         BookingPaymentSnapshot booking = bookingFacade.lockOwnedBooking(customerId, bookingId);
         Instant now = Instant.now();
         Payment payment = paymentRepository.findByBookingIdForUpdate(bookingId).orElse(null);

@@ -3,6 +3,13 @@ package dev.booking.sports.payment.api.error;
 import org.springframework.http.HttpStatus;
 import dev.booking.sports.shared.exception.ErrorCode;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
+
+@Getter
+@Accessors(fluent = true)
+@RequiredArgsConstructor
 public enum PaymentErrorCode implements ErrorCode {
     PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "Payment does not exist"),
     PAYMENT_ACCESS_DENIED(HttpStatus.FORBIDDEN, "You cannot manage this payment"),
@@ -43,25 +50,10 @@ public enum PaymentErrorCode implements ErrorCode {
     REFUND_EVIDENCE_INVALID(HttpStatus.BAD_REQUEST, "Refund evidence is not a valid accessible upload");
 
     private final HttpStatus status;
-    private final String message;
-
-    PaymentErrorCode(HttpStatus status, String message) {
-        this.status = status;
-        this.message = message;
-    }
+    private final String defaultMessage;
 
     @Override
     public String code() {
         return name();
-    }
-
-    @Override
-    public HttpStatus status() {
-        return status;
-    }
-
-    @Override
-    public String defaultMessage() {
-        return message;
     }
 }

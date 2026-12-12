@@ -76,6 +76,7 @@ $env:SERVER_PORT = '8081'
 | Browser API requests | Optional `APP_CORS_ALLOWED_ORIGINS` (comma-separated); defaults to `APP_FRONTEND_BASE_URL` or `http://localhost:3000` |
 | Image upload | `R2_ENABLED=true` with R2 credentials, or `STORAGE_PROVIDER=s3` / `S3_ENABLED=true` with [S3 configuration](s3-upload.md); either requires a private bucket, CORS and lifecycle rules from the [Upload API](../api/modules/upload-api.md) |
 | New payment checkout | `SEPAY_ENABLED=true` plus merchant, secret and return URLs from the [Payment API](../api/modules/payment-api.md) |
+| AI assistance | `LLM_ENABLED=true`, API root, API key, model and optional `AI_ZONE_ID` from the [AI guide](llm.md) |
 | Production profile | Explicit connections and JWT secrets from `application-prod.yml` and `application.yml` |
 
 R2, S3 and SePay checkout are disabled by default. Email is asynchronous: HTTP success

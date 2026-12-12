@@ -148,6 +148,18 @@ during grace. An on-time payment discovered after grace, cancellation or release
 If the gateway omitted transaction time and the IPN arrived after the original
 deadline, the result is `PAYMENT_TIME_UNKNOWN` and requires review.
 
+After booking expiry commits, the outbox publishes `booking.expired` to
+`sports.booking`. The payment-owned queue `sports.payment.booking-expired` receives
+its own copy, independently of notifications. Its consumer changes the remaining
+`PENDING` payment and active attempts (`PREPARED`, `PENDING`, `UNKNOWN`) to `EXPIRED`
+in one transaction, including payment status history, then ACKs. It rechecks booking
+state under a row lock before locking payment, so settlement grace and succeeded
+payments are preserved. Duplicate delivery is a no-op. Transient failures use
+confirmed delayed retries; malformed/exhausted messages go to the expiry DLQ.
+There is no separate payment expiry scheduler. Expiry is a local state transition,
+not proof that SePay cannot collect money; later receipts still enter the normal
+inbox/review flow.
+
 Late/cancelled bookings, expired payments, extra collections, mismatches, unknown
 invoices and conflicting financial facts retain the receipt and enter review. Valid
 late collections may mark the attempt succeeded without settling the booking's payment.

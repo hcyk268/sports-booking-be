@@ -132,7 +132,11 @@ in their respective references.
 | 500 | `COURT_IMAGE_STORAGE_ERROR` | Image storage is temporarily unavailable |
 | 500 | `INTERNAL_ERROR` | Unexpected server error |
 | 502 | `SEPAY_GATEWAY_REQUEST_FAILED` | Payment gateway request failed |
+| 502 | `LLM_UPSTREAM_ERROR` | The AI provider request failed |
+| 502 | `LLM_TOOL_LIMIT` | The assistant could not complete within the tool-call limit |
+| 502 | `LLM_INVALID_RESPONSE` | The AI provider did not return a usable response |
 | 503 | `ASYNC_REQUEST_TIMEOUT` | Async request timed out before the response was committed; an already-started SSE stream closes without a JSON body |
+| 503 | `LLM_UNAVAILABLE` | LLM is not enabled |
 | 503 | `NOTIFICATION_STREAM_UNAVAILABLE` | SSE stream cannot be opened or sender capacity is unavailable |
 | 503 | `SEPAY_GATEWAY_NOT_CONFIGURED` | Payment gateway is not configured |
 | 503 | `SEPAY_GATEWAY_UNAVAILABLE` | Payment gateway is temporarily unavailable |

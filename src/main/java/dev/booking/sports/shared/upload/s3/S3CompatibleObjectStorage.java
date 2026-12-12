@@ -15,15 +15,14 @@ import software.amazon.awssdk.services.s3.model.*;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.*;
 
+import lombok.RequiredArgsConstructor;
+
+@RequiredArgsConstructor
 public class S3CompatibleObjectStorage implements ObjectStorage {
     private final StorageProvider provider;
     private final S3Client client;
     private final S3Presigner presigner;
     private final String bucket;
-    public S3CompatibleObjectStorage(StorageProvider provider, S3Client client, S3Presigner presigner, String bucket) {
-        this.provider = provider;
-        this.client = client; this.presigner = presigner; this.bucket = bucket;
-    }
     public StorageProvider provider() { return provider; }
     public PutGrant presignPut(String key, String type, String uploadId, Duration ttl) {
         try {
