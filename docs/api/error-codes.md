@@ -86,6 +86,7 @@ in their respective references.
 | 409 | `BOOKING_PAYMENT_NOT_ALLOWED` | Booking is not open for payment |
 | 409 | `BOOKING_SLOT_NOT_BOOKABLE` | Selected slot is not configured, priced, or open |
 | 409 | `BOOKING_SLOT_UNAVAILABLE` | Selected slot is occupied or currently locked by another booking request |
+| 409 | `COURT_CLOSURE_BOOKING_CONFLICT` | The requested closure overlaps a held slot, a pending payment or a confirmed reservation |
 | 409 | `COURT_CLOSURE_OVERLAP` | This interval overlaps an existing court closure |
 | 409 | `COURT_IMAGE_LIMIT` | A court can have at most 10 images |
 | 409 | `COURT_PUBLISH_NOT_ALLOWED` | Only draft courts can be published |

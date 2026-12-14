@@ -45,6 +45,13 @@ the court's daily schedule through `CourtFacade` with occupying booking slots in
 read-only repeatable-read transaction. Court does not depend on booking; its
 `/schedule` endpoint remains configuration-only.
 
+Court defines the `CourtOccupancy` interface. Booking implements it to check occupied
+slots in the booking time zone. Closure creation holds a write lock on the court
+row while checking occupancy and saving the closure. Booking creation takes a
+shared lock on that row before reading the schedule and keeps it until commit.
+This allows concurrent holds while preventing a closure from invalidating a quote
+between the schedule check and the slot insert.
+
 Booking owns reservation state; payment owns financial state. Payment uses the booking
 facade to authorize access, lock booking before payment, and apply validated transitions
 within the same transaction. Cancellation cleanup consumes `booking.cancelled` and

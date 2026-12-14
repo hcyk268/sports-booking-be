@@ -58,6 +58,8 @@ New courts created by providers start in status `DRAFT`. Publishing changes stat
 - **Temporary closures:**
   - Closures require date, whole-minute start/end times (`startTime < endTime`), and a reason (max 255 chars).
   - Overlapping closures on the same date are rejected (`COURT_CLOSURE_OVERLAP`, 409).
+  - Creating a closure that overlaps a `HELD`, `PENDING_PAYMENT` or `CONFIRMED` slot on that court returns HTTP 409 with `COURT_CLOSURE_BOOKING_CONFLICT`. The booking and payment stay unchanged. A hold blocks the closure until its slots are released, including during settlement grace.
+  - Closure times use the booking time zone. An interval may end exactly when a booking starts or start exactly when it ends. Cancelled, expired and completed slots do not block closures.
   - Any partial overlap with a closure marks the entire slot as `closed: true`. Adjacent boundaries do not intersect (e.g. closure ending at 12:00 does not close a slot starting at 12:00).
 - **Search & filtering:**
   - Basic search (`/courts`): case-insensitive substring on keyword (`%` and `_` treated as literal characters); exact city match after trimming.

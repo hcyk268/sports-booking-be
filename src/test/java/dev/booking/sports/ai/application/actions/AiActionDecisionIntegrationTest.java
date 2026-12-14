@@ -23,6 +23,7 @@ import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -149,8 +150,10 @@ class AiActionDecisionIntegrationTest extends BaseIntegrationTest {
     @Test
     void detectsAPriceChangeBetweenValidationAndCreationAndRollsBackTheFlushedBooking() {
         var action = prepareBooking();
+        // Stub the spy without invoking the transaction guard during Mockito setup.
+        CourtFacade target = AopTestUtils.getUltimateTargetObject(courts);
         doReturn(Optional.of(List.of(new CourtSlotQuote(court, date, LocalTime.of(8, 0), LocalTime.of(10, 0),
-                new BigDecimal("250000"), "VND")))).when(courts).quoteBookableSlots(eq(court), anyList());
+                new BigDecimal("250000"), "VND")))).when(target).quoteBookableSlots(eq(court), anyList());
         var result = confirm(action);
         assertThat(result.action().status()).isEqualTo(AiAction.Status.STALE);
         assertThat(bookingCount()).isZero();
