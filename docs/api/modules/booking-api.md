@@ -167,6 +167,11 @@ Customers, providers and admins can cancel a `HELD`, `PENDING_PAYMENT` or `CONFI
 
 Successful cancellation returns the updated booking with status `CANCELLED` and releases all slots. The change, status history and `booking.cancelled` outbox event commit together. Rejected cancellations emit no event. `CANCELLED`, `EXPIRED` and `COMPLETED` bookings return `409 BOOKING_CANCELLATION_NOT_ALLOWED`. A stale version returns `409 OPTIMISTIC_LOCK_CONFLICT`. A missing or inaccessible booking returns `404 BOOKING_NOT_FOUND`.
 
+When the cancelling actor is a court owner distinct from the customer, payment
+consumption of that event creates a refund request for the unreserved portion of
+the settled receipt. This is asynchronous and does not transfer money.
+See [payment cancellation handling](payment-api.md#payment-state-after-booking-cancellation).
+
 ## Complete a booking
 
 `POST /api/v1/bookings/{id}/completion`

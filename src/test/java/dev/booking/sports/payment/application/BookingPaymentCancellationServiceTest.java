@@ -20,7 +20,8 @@ import dev.booking.sports.payment.domain.repository.PaymentRepository;
 class BookingPaymentCancellationServiceTest {
     private final BookingPaymentFacade bookings = mock(BookingPaymentFacade.class);
     private final PaymentRepository payments = mock(PaymentRepository.class);
-    private final BookingPaymentCancellationService service = new BookingPaymentCancellationService(bookings, payments);
+    private final PaymentRefundService refunds = mock(PaymentRefundService.class);
+    private final BookingPaymentCancellationService service = new BookingPaymentCancellationService(bookings, payments, refunds);
     private final BookingCancelledEvent event = new BookingCancelledEvent(UUID.randomUUID(), "BK-test",
             UUID.randomUUID(), new BigDecimal("50000"), "VND", UUID.randomUUID(), "Change of plans",
             Instant.now(), List.of());
@@ -73,5 +74,22 @@ class BookingPaymentCancellationServiceTest {
         when(bookings.lockCancelledBooking(event.bookingId())).thenReturn(false);
         assertThatThrownBy(() -> service.cancelPendingPayment(event)).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(payments);
+    }
+
+    @Test void paidCourtOwnerCancellationRequestsRefundWithoutChangingPaymentStatus() {
+        var payment = mock(Payment.class);
+        UUID paymentId = UUID.randomUUID();
+        when(bookings.lockCancelledBooking(event.bookingId())).thenReturn(true);
+        when(bookings.isCourtOwnerCancellation(event.bookingId(), event.cancelledBy())).thenReturn(true);
+        when(payments.findByBookingIdForUpdate(event.bookingId())).thenReturn(Optional.of(payment));
+        when(payment.getId()).thenReturn(paymentId);
+        when(payment.getStatus()).thenReturn(PaymentStatus.SUCCEEDED);
+        service.cancelPendingPayment(event);
+        var order = inOrder(bookings, payments, refunds);
+        order.verify(bookings).lockCancelledBooking(event.bookingId());
+        order.verify(payments).findByBookingIdForUpdate(event.bookingId());
+        order.verify(bookings).isCourtOwnerCancellation(event.bookingId(), event.cancelledBy());
+        order.verify(refunds).requestProviderCancellation(paymentId, event.bookingId(), event.cancelledBy(), event.cancellationReason());
+        verify(payment, never()).cancel(any(), any());
     }
 }

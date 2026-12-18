@@ -44,10 +44,15 @@ drain these legacy event queues.
 `sports.payment.booking-cancelled` is a separate durable quorum queue bound to
 `sports.booking` for `booking.cancelled`. The listener ID is
 `bookingPaymentCancellationConsumer`. It validates the event envelope and locks
-booking then payment. Only pending payments are cancelled, with actor/reason history;
-missing payments and payments already terminal are successful no-ops. Duplicate
-deliveries do not create duplicate history. Collected payments and gateway attempt
-outcomes are preserved; gateway cancellation/refund remain separate operations.
+booking then payment. Pending payments are cancelled with actor/reason history.
+Missing payments and cancelled/expired payments are successful no-ops. For
+succeeded payments, a cancellation by a court owner distinct from the customer
+creates a `REQUESTED` refund for the unreserved settled amount. The booking
+public API verifies the persisted cancellation actor and ownership of all courts.
+Payment and receipt locks protect the refund budget, including against concurrent
+manual requests. The key `provider-cancel:{bookingId}` deduplicates retries.
+Collected payment status and gateway attempt outcomes are preserved. An admin
+still performs and records the bank transfer through the refund workflow.
 
 Transient failures go through `sports.payment.booking-cancelled.retry.1`, `.retry.2`
 and `.retry.3` after 10 seconds, 1 minute and 5 minutes, using header

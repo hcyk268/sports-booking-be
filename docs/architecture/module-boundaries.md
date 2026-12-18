@@ -56,6 +56,8 @@ Booking owns reservation state; payment owns financial state. Payment uses the b
 facade to authorize access, lock booking before payment, and apply validated transitions
 within the same transaction. Cancellation cleanup consumes `booking.cancelled` and
 verifies the cancelled booking through `lockCancelledBooking` before updating payment.
+It verifies the persisted actor and court ownership through `isCourtOwnerCancellation`
+before requesting the remaining settled amount as a manual refund.
 Payment must not write booking tables directly.
 
 Payment query repositories currently join booking/court tables through read-only

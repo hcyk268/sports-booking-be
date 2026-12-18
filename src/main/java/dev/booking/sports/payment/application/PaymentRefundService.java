@@ -11,6 +11,8 @@ import org.springframework.data.jpa.domain.Specification;
 import dev.booking.sports.payment.api.dto.request.*;
 import dev.booking.sports.payment.api.dto.response.PaymentRefundResponse;
 import dev.booking.sports.payment.domain.enums.PaymentRefundStatus;
+import dev.booking.sports.payment.domain.enums.PaymentStatus;
+import dev.booking.sports.payment.domain.enums.PaymentResolutionStatus;
 import dev.booking.sports.payment.domain.model.PaymentRefund;
 import dev.booking.sports.payment.domain.repository.*;
 import dev.booking.sports.shared.api.PageResponse;
@@ -28,6 +30,31 @@ public class PaymentRefundService {
     private final PaymentRefundRepository refunds;
     private final PaymentTransactionRepository receipts;
     private final UploadService uploads;
+
+    /** The cancellation consumer locks the booking before entering this payment operation. */
+    public void requestProviderCancellation(UUID paymentId, UUID bookingId, UUID actorId, String cancellationReason) {
+        var payment = payments.findByIdForUpdate(paymentId)
+                .orElseThrow(() -> new IllegalStateException("Cancelled booking payment is unavailable"));
+        if (payment.getStatus() != PaymentStatus.SUCCEEDED || !payment.getBookingId().equals(bookingId)) {
+            throw new IllegalStateException("Provider cancellation refund requires the settled booking payment");
+        }
+        String key = "provider-cancel:" + bookingId;
+        if (refunds.findByPaymentIdAndIdempotencyKey(paymentId, key).isPresent()) return;
+        var receipt = receipts.lockById(payment.getSettledTransactionId())
+                .filter(value -> paymentId.equals(value.getPaymentId()) && value.isApprovedPayment()
+                        && value.getResolutionStatus() == PaymentResolutionStatus.APPLIED
+                        && "VND".equals(value.getCurrency())
+                        && value.getAmount().compareTo(payment.getAmount()) == 0)
+                .orElseThrow(() -> new IllegalStateException("Settled receipt is not eligible for an automatic refund request"));
+        var reserved = refunds.reserved(receipt.getId(), List.of(PaymentRefundStatus.REQUESTED,
+                PaymentRefundStatus.PROCESSING, PaymentRefundStatus.COMPLETED));
+        var remaining = receipt.getAmount().subtract(reserved);
+        if (remaining.signum() < 0) throw new IllegalStateException("Reserved refunds exceed the collected amount");
+        if (remaining.signum() == 0) return;
+        String reason = "Chủ sân hủy booking " + bookingId + ". " + cancellationReason;
+        String hash = PaymentRequestHash.of(receipt.getId(), remaining.stripTrailingZeros().toPlainString(), reason);
+        save(PaymentRefund.request(receipt, remaining, reason, key, hash, actorId));
+    }
 
     public PaymentRefundResponse create(UUID admin, String key, CreateRefundRequest request) {
         payments.findByIdForUpdate(request.paymentId()).orElseThrow(() -> new ApiException(PAYMENT_NOT_FOUND));
