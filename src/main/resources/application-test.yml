@@ -48,6 +48,8 @@ spring:
 
 app:
   booking:
+    reminder:
+      enabled: false
     completion:
       enabled: false
     hold:

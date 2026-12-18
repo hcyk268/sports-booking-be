@@ -38,7 +38,9 @@ class BookingNotificationHandlerTest {
     private final OutboxService outbox = mock(OutboxService.class);
     private final org.springframework.context.ApplicationEventPublisher events = mock(org.springframework.context.ApplicationEventPublisher.class);
     private final CourtFacade courts = mock(CourtFacade.class);
-    private final BookingNotificationHandler handler = new BookingNotificationHandler(new ObjectMapper(), repository, recipients, templates, outbox, events, courts);
+    private final dev.booking.sports.booking.publicapi.BookingReminderEligibility reminderEligibility =
+            mock(dev.booking.sports.booking.publicapi.BookingReminderEligibility.class);
+    private final BookingNotificationHandler handler = new BookingNotificationHandler(new ObjectMapper(), repository, recipients, templates, outbox, events, courts, reminderEligibility);
 
     @ParameterizedTest
     @CsvSource({ "booking.confirmed,BOOKING_CONFIRMED", "booking.cancelled,BOOKING_CANCELLED", "booking.expired,BOOKING_EXPIRED",

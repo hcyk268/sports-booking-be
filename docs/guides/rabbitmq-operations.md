@@ -74,13 +74,19 @@ only, so historical cancellations require a controlled backfill.
 
 `sports.notification.booking` is a separate durable quorum queue bound to
 `sports.booking` for `booking.confirmed`, `booking.cancelled`, `booking.expired`
-and `booking.completed`. Completion uses the same retry, dead-letter and email
+and `booking.completed`, plus `booking.reminder_due`. Completion uses the same retry, dead-letter and email
 delivery pipeline, with a separate email template inviting the customer to review.
 
 Confirmed and cancelled events also notify each distinct court owner resolved
 through the court public API. Owner emails contain only that owner's slots and
 subtotal. Customer and provider notification/email intents commit atomically.
 Unavailable court ownership or recipient details follow the same retry/DLQ flow.
+
+Reminder events use the same retry/DLQ queues. Consumers discard stale reminders
+by checking booking state and start time. The email outbox payload and queue
+message retain an optional `reminder` reference so email retries and manual
+replays also check eligibility before delivery. Deploy the reminder-aware
+consumers before enabling the reminder scheduler in a rolling deployment.
 It does not drain `sports.booking.events`, which remains available for its existing
 logical consumers. New bindings receive future publications; existing messages in
 the legacy event queue are not backfilled automatically.

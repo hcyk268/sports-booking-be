@@ -45,6 +45,7 @@ public class BookingNotificationRabbitConfig {
         var topology = new ArrayList<Declarable>(List.of(source, exchange, dlx, queue, dlq,
                 BindingBuilder.bind(queue).to(source).with(BookingOutboxMessageTypes.BOOKING_CONFIRMED),
                 BindingBuilder.bind(queue).to(source).with(BookingOutboxMessageTypes.BOOKING_COMPLETED),
+                BindingBuilder.bind(queue).to(source).with(BookingOutboxMessageTypes.BOOKING_REMINDER_DUE),
                 BindingBuilder.bind(queue).to(source).with(BookingOutboxMessageTypes.BOOKING_CANCELLED),
                 BindingBuilder.bind(queue).to(source).with(BookingOutboxMessageTypes.BOOKING_EXPIRED),
                 BindingBuilder.bind(queue).to(exchange).with(ROUTING_KEY),

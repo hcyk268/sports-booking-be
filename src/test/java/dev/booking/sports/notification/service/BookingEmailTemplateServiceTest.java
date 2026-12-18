@@ -65,4 +65,19 @@ class BookingEmailTemplateServiceTest {
                 "13/11/2026 11:00", "&lt;b&gt;Court&lt;/b&gt;", "&lt;b&gt;Owner&lt;/b&gt;", "&lt;script&gt;reason")
                 .doesNotContain("<script>", "<b>Court</b>", "<b>Owner</b>");
     }
+
+    @Test void rendersReminderInBookingTimezoneWithEscapedContentAndDetailsLink() {
+        UUID bookingId = UUID.randomUUID();
+        Instant start = Instant.parse("2026-11-13T03:00:00Z");
+        var slot = new BookingSlotSnapshot(UUID.randomUUID(), UUID.randomUUID(), start, start.plusSeconds(3600),
+                new BigDecimal("100000"));
+        var event = new dev.booking.sports.booking.domain.event.BookingReminderDueEvent(
+                bookingId, "BK-REMINDER", UUID.randomUUID(), start, List.of(slot));
+        String body = templates().reminderBody(event.bookingCode(), start);
+        var email = templates().renderReminder("<b>Customer</b>", "Sắp đến giờ chơi", body, event);
+        assertThat(body).contains("10:00 ngày 13/11/2026");
+        assertThat(email.htmlBody()).contains("BK-REMINDER", "13/11/2026 10:00", "13/11/2026 11:00",
+                "&lt;b&gt;Customer&lt;/b&gt;", "https://sports.example.com/app/my-bookings/" + bookingId)
+                .doesNotContain("<b>Customer</b>");
+    }
 }

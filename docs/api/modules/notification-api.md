@@ -169,12 +169,28 @@ A dedicated consumer creates inbox entries from version 1 booking events.
 | `booking.cancelled` | `BOOKING_CANCELLED` | Payload `customerId` |
 | `booking.expired` | `BOOKING_EXPIRED` | Payload `customerId` |
 | `booking.completed` | `BOOKING_COMPLETED` | Payload `customerId` |
+| `booking.reminder_due` | `BOOKING_REMINDER` | Payload `customerId`, if the booking is still eligible |
 | `booking.confirmed` | `PROVIDER_BOOKING_CONFIRMED` | Each distinct owner of the courts in the payload slots |
 | `booking.cancelled` | `PROVIDER_BOOKING_CANCELLED` | Each distinct owner of the courts in the payload slots |
 
 Records start unread, contain Vietnamese titles/bodies, and appear after consumer
 commit. Event ID, recipient and type deduplicate deliveries while preserving read
 state. Held/payment events do not create entries.
+
+Reminders target customers once per booking, 30 minutes before the first slot.
+The consumer checks the current booking status, customer and first start time
+through `BookingReminderEligibility`. Cancelled bookings, bookings that have
+started and events for an outdated start time are discarded without inbox or
+email creation. Reminder emails include a `reminder` reference containing
+`bookingId`, `customerId` and `startAt`, preserved in the outbox and email queue.
+The email worker checks eligibility again inside the delivery transaction just
+before calling the sender. A skipped reminder is acknowledged and recorded as
+processed so redelivery does not send it later. Other email messages omit this
+optional reference and retain their existing delivery behavior.
+
+The checks do not lock a booking during the external email request. Cancellation
+or the start time can occur after the final check. Provider-accepted emails
+cannot be recalled. Existing inbox notifications are retained as history.
 
 Owner recipients come from `CourtFacade.findOwners` at processing time, including
 inactive courts. Each owner gets one inbox entry and one email intent per event,

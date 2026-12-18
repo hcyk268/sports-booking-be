@@ -13,6 +13,9 @@ import dev.booking.sports.identity.publicapi.EmailRecipientDirectory;
 import dev.booking.sports.notification.email.BookingEmailDetails;
 import dev.booking.sports.notification.email.BookingEmailMessageTypes;
 import dev.booking.sports.notification.email.EmailMessage;
+import dev.booking.sports.notification.email.BookingReminderReference;
+import dev.booking.sports.booking.publicapi.BookingReminderEligibility;
+import dev.booking.sports.booking.domain.event.BookingReminderDueEvent;
 import dev.booking.sports.notification.service.BookingEmailTemplateService;
 import dev.booking.sports.shared.outbox.OutboxService;
 
@@ -48,6 +51,7 @@ public class BookingNotificationHandler {
     private final OutboxService outbox;
     private final ApplicationEventPublisher events;
     private final CourtFacade courts;
+    private final BookingReminderEligibility reminderEligibility;
 
     @Transactional
     public void handle(BookingNotificationMessage message) {
@@ -63,6 +67,15 @@ public class BookingNotificationHandler {
 
         List<Plan> plans = new ArrayList<>();
         Plan plan = switch (message.eventType()) {
+            case BookingOutboxMessageTypes.BOOKING_REMINDER_DUE -> {
+                var event = objectMapper.treeToValue(message.payload(), BookingReminderDueEvent.class);
+                var notification = notification(message, event.bookingId(), event.customerId(), "BOOKING_REMINDER",
+                        "Sắp đến giờ chơi", templates.reminderBody(event.bookingCode(), event.startAt()));
+                if (!reminderEligibility.canRemind(event.bookingId(), event.customerId(), event.startAt())) yield null;
+                yield new Plan(notification, name -> templates.renderReminder(name, notification.getTitle(),
+                        notification.getBody(), event), new BookingReminderReference(event.bookingId(),
+                                event.customerId(), event.startAt()));
+            }
             case BookingOutboxMessageTypes.BOOKING_CONFIRMED -> {
                 var event = objectMapper.treeToValue(message.payload(), BookingConfirmedEvent.class);
                 plans.addAll(providerPlans(message, event.bookingId(), new BookingEmailDetails(event.bookingCode(),
@@ -97,6 +110,7 @@ public class BookingNotificationHandler {
             }
             default -> throw new IllegalArgumentException("Unsupported booking notification event type");
         };
+        if (plan == null) return;
         // Keep a consistent recipient order across concurrent deliveries.
         plans.addFirst(plan);
         for (Plan recipientPlan : plans) deliver(message, recipientPlan);
@@ -119,7 +133,7 @@ public class BookingNotificationHandler {
         var rendered = plan.renderEmail().apply(recipient.fullName());
         outbox.enqueue(BookingEmailMessageTypes.AGGREGATE_TYPE, notificationId, BookingEmailMessageTypes.REQUESTED,
                 BookingEmailMessageTypes.VERSION,
-                new EmailMessage(recipient.email(), recipient.fullName(), rendered.subject(), rendered.htmlBody()));
+                new EmailMessage(recipient.email(), recipient.fullName(), rendered.subject(), rendered.htmlBody(), plan.reminder()));
         events.publishEvent(new NotificationChangedEvent(UUID.randomUUID(), notification.getRecipientId(),
                 NotificationChangedEvent.Action.CREATED, notificationId));
     }
@@ -157,7 +171,12 @@ public class BookingNotificationHandler {
                 templates.render(name, notification.getTitle(), notification.getBody(), details));
     }
 
-    private record Plan(Notification notification, Function<String, RenderedEmail> renderEmail) {}
+    private record Plan(Notification notification, Function<String, RenderedEmail> renderEmail,
+            BookingReminderReference reminder) {
+        private Plan(Notification notification, Function<String, RenderedEmail> renderEmail) {
+            this(notification, renderEmail, null);
+        }
+    }
 
     private Notification notification(BookingNotificationMessage message, UUID bookingId, UUID recipientId,
             String type, String title, String body) {

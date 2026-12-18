@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{email/fragments/layout :: layout(~{::main})}">
+<th:block th:fragment="main">
+    <p th:text="|Xin chào ${fullName},|">Xin chào,</p>
+    <h2 th:text="${title}">Sắp đến giờ chơi</h2>
+    <p th:text="${body}"></p>
+    <p>Mã đặt sân <strong th:text="${bookingCode}"></strong></p>
+    <p th:text="|Khung giờ (${zoneId})|"></p>
+    <ul><li th:each="slot : ${slots}" th:text="${slot}"></li></ul>
+    <p><a th:href="${bookingUrl}" style="display:inline-block;padding:12px 20px;background-color:#0f766e;color:#ffffff;text-decoration:none;border-radius:6px;">Xem thông tin đặt sân</a></p>
+    <p>Vui lòng đăng nhập tài khoản đã đặt sân để xem chi tiết.</p>
+</th:block>
+</html>

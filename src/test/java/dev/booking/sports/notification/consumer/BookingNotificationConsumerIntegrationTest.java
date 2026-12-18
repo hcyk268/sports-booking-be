@@ -51,6 +51,7 @@ class BookingNotificationConsumerIntegrationTest extends BaseIntegrationTest {
     @Autowired org.springframework.amqp.support.converter.JacksonJsonMessageConverter emailConverter;
     @Autowired dev.booking.sports.notification.service.EmailRecoveryService emailRecovery;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired dev.booking.sports.booking.publicapi.BookingReminderEligibility reminderEligibility;
 
     private final List<UUID> recipients = new ArrayList<>();
     private final List<UUID> providerCourts = new ArrayList<>();
@@ -186,7 +187,7 @@ class BookingNotificationConsumerIntegrationTest extends BaseIntegrationTest {
             assertThat(email.email().htmlBody()).contains("300.000 VND");
         }
         var sender = mock(dev.booking.sports.notification.email.EmailSender.class);
-        var emailConsumer = new EmailConsumer(sender, emailDedup, emailConverter, emailRecovery);
+        var emailConsumer = new EmailConsumer(sender, emailDedup, emailConverter, emailRecovery, reminderEligibility);
         var channel = mock(com.rabbitmq.client.Channel.class);
         emailConsumer.consume(rawEmail, channel, 42L);
         emailConsumer.consume(rawEmail, channel, 43L);

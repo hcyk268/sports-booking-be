@@ -30,12 +30,30 @@ class EmailConsumerTest {
     @Mock private Channel channel;
     @Mock private JacksonJsonMessageConverter converter;
     @Mock private EmailRecoveryService recovery;
+    @Mock private dev.booking.sports.booking.publicapi.BookingReminderEligibility reminderEligibility;
     private final Message raw = new Message(new byte[0]);
     private EmailConsumer consumer;
 
     @BeforeEach void setUp() {
-        consumer = new EmailConsumer(sender, dedup, converter, recovery);
+        consumer = new EmailConsumer(sender, dedup, converter, recovery, reminderEligibility);
         lenient().when(converter.fromMessage(raw)).thenReturn(message);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = { true, false })
+    void reminderEligibilityIsCheckedInsideDeliveryTransaction(boolean eligible) throws IOException {
+        var reference = new BookingReminderReference(UUID.randomUUID(), UUID.randomUUID(), java.time.Instant.now().plusSeconds(600));
+        var email = new EmailMessage("user@example.com", "Test", "Reminder", "HTML", reference);
+        when(converter.fromMessage(raw)).thenReturn(new EmailQueueMessage(EVENT_ID, email));
+        when(reminderEligibility.canRemind(reference.bookingId(), reference.customerId(), reference.startAt())).thenReturn(eligible);
+        when(dedup.deliverOnce(eq(EVENT_ID), any())).thenAnswer(call -> {
+            verifyNoInteractions(reminderEligibility);
+            call.<Runnable>getArgument(1).run();
+            return true;
+        });
+        consumer.consume(raw, channel, TAG);
+        if (eligible) verify(sender).send(email); else verifyNoInteractions(sender);
+        verify(channel).basicAck(TAG, false);
     }
 
     @Test void successSendsInsideTransactionAndAcknowledgesAfterReturn() throws IOException {

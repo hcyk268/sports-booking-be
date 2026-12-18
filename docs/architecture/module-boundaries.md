@@ -18,7 +18,7 @@ modifier alone is insufficient. `shared` is an open module.
 | `booking` | `shared`, `court :: api` | Holds, occupancy, price snapshots, lifecycle and status history |
 | `payment` | `shared`, `booking :: api`, `booking :: events` | Obligations, attempts, receipts, IPN inbox, settlement and refund records |
 | `review` | `shared`, `booking :: api`, `court :: api` | Ratings, comments, replies, soft deletion and visibility moderation |
-| `notification` | `shared`, `identity :: events`, `identity :: api`, `booking :: events`, `court :: api` | User inbox, realtime hints, email rendering, delivery and deduplication |
+| `notification` | `shared`, `identity :: events`, `identity :: api`, `booking :: events`, `booking :: api`, `court :: api` | User inbox, realtime hints, email rendering, delivery and deduplication |
 | `ai` | `shared`, `identity :: api`, `court :: api`, `booking :: api`, `payment :: api` | Assistant prompt, persisted chat runs, query/preparation tools, verified actor context and LLM integration |
 | `shared` | No feature module | Envelopes, errors, persistence helpers, rate limiting, outbox and upload infrastructure |
 
@@ -32,9 +32,9 @@ Cross-module identifiers are UUID values rather than JPA entity relationships.
 | `identity :: api` | `EmailRecipientDirectory`, `StreamSessionVerifier`, `CurrentActorProvider` and immutable `CurrentActor` | `notification`, `ai` |
 | `identity :: events` | Identity email intents and `IdentityOutboxMessageTypes` | `notification` |
 | `court :: api` | `CourtFacade` for schedules/ownership; `CourtDiscoveryFacade` for public search/options/details | `booking`, `review`, `ai`, `notification` |
-| `booking :: api` | `BookingPaymentFacade`, `ReviewEligibility`, `BookingCustomerFacade`, `BookingActionFacade` quotations and confirmed operations | `payment`, `review`, `ai` |
+| `booking :: api` | `BookingPaymentFacade`, `ReviewEligibility`, `BookingReminderEligibility`, `BookingCustomerFacade`, `BookingActionFacade` quotations and confirmed operations | `payment`, `review`, `ai`, `notification` |
 | `payment :: api` | `PaymentCustomerFacade` and `PaymentActionFacade` checkout quotations/confirmed operations | `ai` |
-| `booking :: events` | Held, confirmed, cancelled, expired and completed payloads; `BookingOutboxMessageTypes` | `payment`, `notification` |
+| `booking :: events` | Held, confirmed, cancelled, expired, completed and reminder-due payloads; `BookingOutboxMessageTypes` | `payment`, `notification` |
 | `payment :: events` | Payment succeeded/review-required payloads and message types | No current feature-module consumer |
 | `ai :: api` | `AiAssistant` for single-turn assistance with server-owned instructions | No current feature-module consumer |
 

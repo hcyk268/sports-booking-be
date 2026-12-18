@@ -194,8 +194,21 @@ as the status change. The v1 payload contains `bookingId`, `bookingCode`,
 
 A missing or inaccessible booking returns `404 BOOKING_NOT_FOUND`; an invalid
 lifecycle/time returns `409 BOOKING_COMPLETION_NOT_ALLOWED`. Completion enables
-[customer reviews](review-api.md). There is no automatic completion scheduler in
-this implementation.
+[customer reviews](review-api.md).
+
+An additional scheduled task scans every minute for confirmed bookings whose
+first slot starts within the next 30 minutes and has not started yet. It drains
+batches of 100 using row locks and `SKIP LOCKED`. The `booking_reminders` key
+`(booking_id, BEFORE_START_30M)` prevents repeated enqueueing. The marker and
+`booking.reminder_due` outbox event commit atomically. The v1 event carries
+`bookingId`, `bookingCode`, `customerId`, `startAt` and slot snapshots.
+
+Configure `app.booking.reminder.enabled` / `BOOKING_REMINDER_ENABLED` and
+`app.booking.reminder.interval` / `BOOKING_REMINDER_INTERVAL`. Defaults are
+`true` and `1m`. The lead time is fixed at 30 minutes. A restart or late payment
+confirmation is picked up on the next scan while the booking is inside that
+window. No reminder is sent once the first slot has started, even if later slots
+remain in the future. The reminder marker records enqueueing, not email receipt.
 
 ## Response data
 

@@ -13,6 +13,7 @@ import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 import org.springframework.web.util.UriComponentsBuilder;
 import dev.booking.sports.notification.email.BookingEmailDetails;
+import dev.booking.sports.booking.domain.event.BookingReminderDueEvent;
 import dev.booking.sports.notification.service.EmailTemplateService.RenderedEmail;
 
 @Service
@@ -42,6 +43,24 @@ public class BookingEmailTemplateService {
                 "completedAt", DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(zoneId).format(completedAt),
                 "zoneId", zoneId.getId(), "bookingUrl", bookingUrl));
         return new RenderedEmail(title + " – " + bookingCode, engine.process("email/booking-completed", context));
+    }
+
+    public String reminderBody(String bookingCode, Instant startAt) {
+        String time = DateTimeFormatter.ofPattern("HH:mm 'ngày' dd/MM/yyyy").withZone(zoneId).format(startAt);
+        return "Đơn đặt sân " + bookingCode + " bắt đầu lúc " + time
+                + ". Vui lòng kiểm tra thông tin sân và đến đúng giờ.";
+    }
+
+    public RenderedEmail renderReminder(String fullName, String title, String body, BookingReminderDueEvent event) {
+        var context = new Context();
+        var formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(zoneId);
+        String bookingUrl = UriComponentsBuilder.fromUriString(frontendBaseUrl)
+                .path(bookingDetailsPath).pathSegment(event.bookingId().toString()).build().toUriString();
+        context.setVariables(Map.of("fullName", fullName, "title", title, "body", body,
+                "bookingCode", event.bookingCode(), "bookingUrl", bookingUrl, "zoneId", zoneId.getId(),
+                "slots", event.slots().stream().map(slot ->
+                        formatter.format(slot.startAt()) + " – " + formatter.format(slot.endAt())).toList()));
+        return new RenderedEmail(title + " – " + event.bookingCode(), engine.process("email/booking-reminder", context));
     }
 
     public RenderedEmail render(String fullName, String title, String body, BookingEmailDetails details) {
