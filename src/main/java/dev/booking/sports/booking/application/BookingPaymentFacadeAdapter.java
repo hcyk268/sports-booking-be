@@ -50,6 +50,18 @@ class BookingPaymentFacadeAdapter implements BookingPaymentFacade {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
+    public boolean isCourtOwnerCancellation(UUID bookingId, UUID cancelledBy) {
+        return bookingRepository.findById(bookingId)
+                .filter(booking -> booking.getStatus() == BookingStatus.CANCELLED
+                        && cancelledBy.equals(booking.getCancelledBy())
+                        && !cancelledBy.equals(booking.getCustomerId()))
+                .map(booking -> courtFacade.ownsAllCourts(cancelledBy,
+                        booking.getSlots().stream().map(slot -> slot.getCourtId()).distinct().toList()))
+                .orElse(false);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public boolean lockExpiredBooking(UUID bookingId) {
         return bookingRepository.findByIdForUpdate(bookingId)
                 .map(booking -> booking.getStatus() == BookingStatus.EXPIRED)

@@ -80,12 +80,14 @@ in their respective references.
 | 404 | `USER_NOT_FOUND` | User not found |
 | 405 | `METHOD_NOT_ALLOWED` | HTTP method is not supported for this endpoint |
 | 409 | `ACCOUNT_ALREADY_VERIFIED` | Account has already been verified |
+| 409 | `BOOKING_ALREADY_STARTED` | The first slot has started and the booking can no longer be cancelled |
 | 409 | `BOOKING_CANCELLATION_NOT_ALLOWED` | Booking is already cancelled, expired, or completed |
 | 409 | `BOOKING_COMPLETION_NOT_ALLOWED` | Only confirmed bookings whose slots have ended can be completed |
 | 409 | `BOOKING_NOT_REVIEWABLE` | A completed booking at this court is required |
 | 409 | `BOOKING_PAYMENT_NOT_ALLOWED` | Booking is not open for payment |
 | 409 | `BOOKING_SLOT_NOT_BOOKABLE` | Selected slot is not configured, priced, or open |
 | 409 | `BOOKING_SLOT_UNAVAILABLE` | Selected slot is occupied or currently locked by another booking request |
+| 409 | `COURT_CLOSURE_BOOKING_CONFLICT` | The requested closure overlaps a held slot, a pending payment or a confirmed reservation |
 | 409 | `COURT_CLOSURE_OVERLAP` | This interval overlaps an existing court closure |
 | 409 | `COURT_IMAGE_LIMIT` | A court can have at most 10 images |
 | 409 | `COURT_PUBLISH_NOT_ALLOWED` | Only draft courts can be published |

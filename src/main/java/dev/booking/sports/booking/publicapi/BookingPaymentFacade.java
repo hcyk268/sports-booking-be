@@ -27,6 +27,9 @@ public interface BookingPaymentFacade {
     /** Locks the booking until the caller's transaction commits; verifies cancellation before payment cleanup. */
     boolean lockCancelledBooking(UUID bookingId);
 
+    /** Caller holds the cancelled booking lock. Verify the persisted actor and court ownership. */
+    boolean isCourtOwnerCancellation(UUID bookingId, UUID cancelledBy);
+
     /** Locks the booking and verifies expiry before the caller releases pending financial state. */
     boolean lockExpiredBooking(UUID bookingId);
 

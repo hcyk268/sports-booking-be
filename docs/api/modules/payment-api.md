@@ -195,14 +195,34 @@ Gateway order cancellation is not performed by reconciliation.
 ## Payment state after booking cancellation
 
 After `booking.cancelled`, a consumer cancels an existing `PENDING` payment and
-records the event actor/reason. No payment or an already terminal payment is a
-successful no-op. Duplicate delivery does not create additional history.
+records the event actor/reason. No payment, or a `CANCELLED`/`EXPIRED` payment,
+is a successful no-op. Duplicate delivery does not create additional history.
+
+For a `SUCCEEDED` payment, the consumer checks the persisted booking cancellation
+actor through the booking public API. An actor different from the customer who
+owns every court in the booking triggers a `REQUESTED` manual refund for the
+remaining amount of the payment's settled receipt. Customer cancellations and
+admin cancellations by actors who do not own all courts retain their existing policy.
+Ownership is resolved at processing time, and the payload actor must match the
+persisted `cancelledBy`.
+
+The automatic request uses the settled, approved VND receipt with resolution
+`APPLIED`. Existing `REQUESTED`, `PROCESSING` and `COMPLETED` refunds reduce
+the remaining amount. Fully reserved receipts create no extra request.
+Booking, payment and receipt locks serialize processing with manual refund creation.
+The stable key `provider-cancel:{bookingId}` prevents duplicate requests across
+retries, including after an admin rejects or cancels the generated request.
+The payment remains `SUCCEEDED`, and its settlement reference is preserved.
 
 This update is asynchronous. Checkout creation/resume still reject a cancelled
 booking before the event is consumed. Attempts retain their recorded gateway state;
 local payment cancellation does not prove the SePay order was cancelled. A later
 authenticated paid IPN is retained for review without confirming the cancelled booking.
-Gateway cancellation and refunds are not performed by this consumer.
+Gateway cancellation and bank transfers are not performed by this consumer.
+An admin processes and completes the generated refund through the existing refund API.
+Invalid or unavailable settlement evidence fails processing and uses retry/DLQ.
+Previously consumed cancellation events require explicit reprocessing to create
+requests under this policy.
 
 Queue names, retries and recovery are documented in
 [RabbitMQ operations](../../guides/rabbitmq-operations.md#booking-payment-cancellation-consumer).

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{email/fragments/layout :: layout(~{::main})}">
+<th:block th:fragment="main">
+    <p th:text="|Xin chào ${fullName},|">Xin chào,</p>
+    <h2 th:text="${title}">Lượt đặt sân đã hoàn thành</h2>
+    <p th:text="${body}">Đơn đặt sân của bạn đã hoàn thành.</p>
+    <p>Mã đặt sân <strong th:text="${bookingCode}"></strong></p>
+    <p th:text="|Thời điểm ghi nhận hoàn thành (${zoneId}) ${completedAt}|"></p>
+    <p>Cảm ơn bạn đã sử dụng Sports Booking. Đánh giá của bạn sẽ giúp những người chơi khác lựa chọn sân phù hợp.</p>
+    <p><a th:href="${bookingUrl}" style="display:inline-block;padding:12px 20px;background-color:#0f766e;color:#ffffff;text-decoration:none;border-radius:6px;">Xem booking và đánh giá sân</a></p>
+    <p>Vui lòng đăng nhập tài khoản đã đặt sân để xem chi tiết và gửi đánh giá.</p>
+</th:block>
+</html>

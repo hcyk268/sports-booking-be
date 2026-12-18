@@ -63,6 +63,10 @@ public enum CourtErrorCode implements ErrorCode {
             HttpStatus.CONFLICT,
             "This interval overlaps an existing court closure"),
 
+    COURT_CLOSURE_BOOKING_CONFLICT(
+            HttpStatus.CONFLICT,
+            "This interval overlaps a held, pending payment or confirmed booking"),
+
     COURT_CLOSURE_NOT_FOUND(
             HttpStatus.NOT_FOUND,
             "Court closure does not exist"),

@@ -19,7 +19,8 @@ class EmailConsumerAdapterTest {
         var sender = mock(EmailSender.class);
         var dedup = mock(EmailDeliveryDedupService.class);
         var recovery = mock(EmailRecoveryService.class);
-        var consumer = new EmailConsumer(sender, dedup, new RabbitMQConfig().rabbitMessageConverter(), recovery);
+        var consumer = new EmailConsumer(sender, dedup, new RabbitMQConfig().rabbitMessageConverter(), recovery,
+                mock(dev.booking.sports.booking.publicapi.BookingReminderEligibility.class));
         var method = EmailConsumer.class.getMethod("consume", Message.class, Channel.class, long.class);
         var adapter = new MessagingMessageListenerAdapter(consumer, method);
         adapter.setMessageConverter(new NotificationRabbitConfig().rawEmailMessageConverter());

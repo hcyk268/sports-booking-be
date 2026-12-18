@@ -10,11 +10,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.never;
 
-import java.math.BigDecimal;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,13 +26,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import dev.booking.sports.booking.api.dto.request.CreateBookingHoldRequest;
 import dev.booking.sports.booking.api.dto.response.BookingResponse;
 import dev.booking.sports.booking.api.error.BookingErrorCode;
-import dev.booking.sports.booking.config.BookingHoldProperties;
-import dev.booking.sports.booking.config.BookingProperties;
 import dev.booking.sports.booking.domain.model.Booking;
 import dev.booking.sports.booking.domain.repository.BookingRepository;
 import dev.booking.sports.booking.infrastructure.redis.BookingLockManager;
-import dev.booking.sports.court.publicapi.CourtFacade;
-import dev.booking.sports.court.publicapi.CourtSlotQuote;
 import dev.booking.sports.court.publicapi.CourtSlotSelection;
 import dev.booking.sports.shared.exception.ApiException;
 
@@ -43,7 +36,6 @@ import dev.booking.sports.shared.exception.ApiException;
 class BookingCreateServiceTest {
 
     @Mock private BookingRepository bookingRepository;
-    @Mock private CourtFacade courtFacade;
     @Mock private BookingLockManager lockManager;
     @Mock private BookingCreationTransaction transaction;
 
@@ -51,13 +43,7 @@ class BookingCreateServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new BookingCreateService(
-                bookingRepository,
-                courtFacade,
-                lockManager,
-                transaction,
-                new BookingProperties(ZoneId.of("Asia/Ho_Chi_Minh")),
-                new BookingHoldProperties(Duration.ofMinutes(10), Duration.ofSeconds(30)));
+        service = new BookingCreateService(bookingRepository, lockManager, transaction);
     }
 
     @Test
@@ -74,12 +60,9 @@ class BookingCreateServiceTest {
         when(lockManager.acquireIdempotency(eq(customerId), anyString()))
                 .thenReturn(idempotencyLock);
         when(lockManager.acquireSlots(any())).thenReturn(slotLocks);
-        when(courtFacade.quoteBookableSlots(courtId, List.of(morning, evening)))
-                .thenReturn(Optional.of(List.of(
-                        quote(courtId, morning), quote(courtId, evening))));
         BookingResponse response = mock(BookingResponse.class);
         when(transaction.create(eq(customerId), eq("key-1"), anyString(),
-                any(), any(), any(), any())).thenReturn(response);
+                eq(courtId), eq(List.of(morning, evening)))).thenReturn(response);
 
         assertThat(service.createBooking(customerId, "key-1", request))
                 .isSameAs(response);
@@ -145,11 +128,5 @@ class BookingCreateServiceTest {
     private CreateBookingHoldRequest.Slot slot(CourtSlotSelection selection) {
         return new CreateBookingHoldRequest.Slot(
                 selection.date(), selection.startTime(), selection.endTime());
-    }
-
-    private CourtSlotQuote quote(UUID courtId, CourtSlotSelection selection) {
-        return new CourtSlotQuote(
-                courtId, selection.date(), selection.startTime(), selection.endTime(),
-                new BigDecimal("200000"), "VND");
     }
 }

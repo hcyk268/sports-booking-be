@@ -22,6 +22,39 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
+    @Query(value = """
+            select b.* from bookings b
+            where b.status = 'CONFIRMED'
+              and (select min(s.start_at) from booking_slots s where s.booking_id=b.id) > :now
+              and (select min(s.start_at) from booking_slots s where s.booking_id=b.id) <= :until
+              and not exists (select 1 from booking_reminders r
+                              where r.booking_id=b.id and r.reminder_type='BEFORE_START_30M')
+            order by b.id limit :batchSize for update of b skip locked
+            """, nativeQuery = true)
+    List<Booking> lockDueForReminder(@Param("now") Instant now, @Param("until") Instant until,
+            @Param("batchSize") int batchSize);
+
+    @Query(value = """
+            select exists (
+                select 1 from bookings b where b.id=:id and b.customer_id=:customer
+                  and b.status='CONFIRMED'
+                  and (select min(s.start_at) from booking_slots s where s.booking_id=b.id) = :start
+                  and :start > :now
+            )
+            """, nativeQuery = true)
+    boolean reminderEligible(@Param("id") UUID id, @Param("customer") UUID customer,
+            @Param("start") Instant start, @Param("now") Instant now);
+
+    @Query(value = """
+            select b.* from bookings b
+            where b.status = 'CONFIRMED'
+              and (select max(s.end_at) from booking_slots s where s.booking_id = b.id)
+                  <= now()
+            order by b.id
+            limit :batchSize for update of b skip locked
+            """, nativeQuery = true)
+    List<Booking> lockDueForCompletion(@Param("batchSize") int batchSize);
+
     @EntityGraph(attributePaths = "slots")
     Optional<Booking> findByCustomerIdAndIdempotencyKey(
             UUID customerId,

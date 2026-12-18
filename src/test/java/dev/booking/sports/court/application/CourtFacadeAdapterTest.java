@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -18,8 +19,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import dev.booking.sports.court.domain.repository.CourtRepository;
 import dev.booking.sports.court.api.dto.response.CourtScheduleResponse;
+import dev.booking.sports.court.domain.model.Court;
+import dev.booking.sports.court.domain.repository.CourtRepository;
 import dev.booking.sports.court.publicapi.CourtSlotSelection;
 
 @ExtendWith(MockitoExtension.class)
@@ -111,6 +113,7 @@ class CourtFacadeAdapterTest {
         LocalTime first = LocalTime.of(8, 0);
         LocalTime middle = LocalTime.of(10, 0);
         LocalTime last = LocalTime.of(12, 0);
+        when(courtRepository.findForBooking(courtId)).thenReturn(Optional.of(new Court()));
         when(scheduleService.getSchedule(courtId, date)).thenReturn(
                 new CourtScheduleResponse(courtId, date, "VND", List.of(
                         new CourtScheduleResponse.Slot(

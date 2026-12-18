@@ -15,6 +15,7 @@ import dev.booking.sports.court.domain.model.Court;
 import dev.booking.sports.court.domain.model.CourtClosure;
 import dev.booking.sports.court.domain.repository.CourtClosureRepository;
 import dev.booking.sports.court.domain.repository.CourtRepository;
+import dev.booking.sports.court.publicapi.CourtOccupancy;
 import dev.booking.sports.shared.exception.ApiException;
 
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ public class CourtClosureService {
 
     private final CourtRepository courtRepository;
     private final CourtClosureRepository closureRepository;
+    private final CourtOccupancy occupancy;
 
     @Transactional(readOnly = true)
     public List<CourtClosureResponse> getClosures(
@@ -66,6 +68,10 @@ public class CourtClosureService {
         if (overlaps) {
             throw new ApiException(
                     CourtErrorCode.COURT_CLOSURE_OVERLAP);
+        }
+
+        if (occupancy.overlaps(courtId, request.closureDate(), request.startTime(), request.endTime())) {
+            throw new ApiException(CourtErrorCode.COURT_CLOSURE_BOOKING_CONFLICT);
         }
 
         CourtClosure closure = new CourtClosure();

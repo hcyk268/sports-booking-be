@@ -23,6 +23,7 @@ import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -149,8 +150,10 @@ class AiActionDecisionIntegrationTest extends BaseIntegrationTest {
     @Test
     void detectsAPriceChangeBetweenValidationAndCreationAndRollsBackTheFlushedBooking() {
         var action = prepareBooking();
+        // Stub the spy without invoking the transaction guard during Mockito setup.
+        CourtFacade target = AopTestUtils.getUltimateTargetObject(courts);
         doReturn(Optional.of(List.of(new CourtSlotQuote(court, date, LocalTime.of(8, 0), LocalTime.of(10, 0),
-                new BigDecimal("250000"), "VND")))).when(courts).quoteBookableSlots(eq(court), anyList());
+                new BigDecimal("250000"), "VND")))).when(target).quoteBookableSlots(eq(court), anyList());
         var result = confirm(action);
         assertThat(result.action().status()).isEqualTo(AiAction.Status.STALE);
         assertThat(bookingCount()).isZero();
@@ -196,6 +199,20 @@ class AiActionDecisionIntegrationTest extends BaseIntegrationTest {
         assertThat(result.result().path("status").asText()).isEqualTo("CANCELLED");
         assertThat(bookingStatus(booking)).isEqualTo("CANCELLED");
         assertThat(confirm(action)).isEqualTo(result);
+    }
+
+    @Test
+    void cancellationProposalBecomesStaleWhenPlayStarts() {
+        var booking = hold();
+        var action = preparation.prepareBookingCancellation(customer, booking, "Change").actionId();
+        jdbc.update("update booking_slots set start_at=now()-interval '1 minute' where booking_id=?", booking);
+        var result = confirm(action);
+        assertThat(result.action().status()).isEqualTo(AiAction.Status.STALE);
+        assertThat(result.errorCode()).isEqualTo("BOOKING_ALREADY_STARTED");
+        assertThat(bookingStatus(booking)).isEqualTo("HELD");
+        assertThatThrownBy(() -> preparation.prepareBookingCancellation(customer, booking, "Change"))
+                .isInstanceOfSatisfying(ApiException.class, e ->
+                        assertThat(e.getErrorCode().code()).isEqualTo("BOOKING_ALREADY_STARTED"));
     }
 
     @Test

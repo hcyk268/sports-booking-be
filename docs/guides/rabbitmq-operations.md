@@ -44,10 +44,15 @@ drain these legacy event queues.
 `sports.payment.booking-cancelled` is a separate durable quorum queue bound to
 `sports.booking` for `booking.cancelled`. The listener ID is
 `bookingPaymentCancellationConsumer`. It validates the event envelope and locks
-booking then payment. Only pending payments are cancelled, with actor/reason history;
-missing payments and payments already terminal are successful no-ops. Duplicate
-deliveries do not create duplicate history. Collected payments and gateway attempt
-outcomes are preserved; gateway cancellation/refund remain separate operations.
+booking then payment. Pending payments are cancelled with actor/reason history.
+Missing payments and cancelled/expired payments are successful no-ops. For
+succeeded payments, a cancellation by a court owner distinct from the customer
+creates a `REQUESTED` refund for the unreserved settled amount. The booking
+public API verifies the persisted cancellation actor and ownership of all courts.
+Payment and receipt locks protect the refund budget, including against concurrent
+manual requests. The key `provider-cancel:{bookingId}` deduplicates retries.
+Collected payment status and gateway attempt outcomes are preserved. An admin
+still performs and records the bank transfer through the refund workflow.
 
 Transient failures go through `sports.payment.booking-cancelled.retry.1`, `.retry.2`
 and `.retry.3` after 10 seconds, 1 minute and 5 minutes, using header
@@ -68,7 +73,20 @@ only, so historical cancellations require a controlled backfill.
 ## Booking notification consumer
 
 `sports.notification.booking` is a separate durable quorum queue bound to
-`sports.booking` for `booking.confirmed`, `booking.cancelled` and `booking.expired`.
+`sports.booking` for `booking.confirmed`, `booking.cancelled`, `booking.expired`
+and `booking.completed`, plus `booking.reminder_due`. Completion uses the same retry, dead-letter and email
+delivery pipeline, with a separate email template inviting the customer to review.
+
+Confirmed and cancelled events also notify each distinct court owner resolved
+through the court public API. Owner emails contain only that owner's slots and
+subtotal. Customer and provider notification/email intents commit atomically.
+Unavailable court ownership or recipient details follow the same retry/DLQ flow.
+
+Reminder events use the same retry/DLQ queues. Consumers discard stale reminders
+by checking booking state and start time. The email outbox payload and queue
+message retain an optional `reminder` reference so email retries and manual
+replays also check eligibility before delivery. Deploy the reminder-aware
+consumers before enabling the reminder scheduler in a rolling deployment.
 It does not drain `sports.booking.events`, which remains available for its existing
 logical consumers. New bindings receive future publications; existing messages in
 the legacy event queue are not backfilled automatically.

@@ -18,6 +18,7 @@ public class BookingPaymentCancellationService {
 
     private final BookingPaymentFacade bookings;
     private final PaymentRepository payments;
+    private final PaymentRefundService refunds;
 
     @Transactional
     public void cancelPendingPayment(BookingCancelledEvent event) {
@@ -30,6 +31,10 @@ public class BookingPaymentCancellationService {
                 payments.flush();
                 CommittedLog.info(log, "event=payment.cancelled paymentId={} bookingId={} fromStatus={} toStatus={}",
                         payment.getId(), event.bookingId(), PaymentStatus.PENDING, payment.getStatus());
+            } else if (payment.getStatus() == PaymentStatus.SUCCEEDED
+                    && bookings.isCourtOwnerCancellation(event.bookingId(), event.cancelledBy())) {
+                refunds.requestProviderCancellation(payment.getId(), event.bookingId(),
+                        event.cancelledBy(), event.cancellationReason());
             }
         });
     }

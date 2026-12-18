@@ -51,8 +51,10 @@ class BookingNotificationConsumerIntegrationTest extends BaseIntegrationTest {
     @Autowired org.springframework.amqp.support.converter.JacksonJsonMessageConverter emailConverter;
     @Autowired dev.booking.sports.notification.service.EmailRecoveryService emailRecovery;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired dev.booking.sports.booking.publicapi.BookingReminderEligibility reminderEligibility;
 
     private final List<UUID> recipients = new ArrayList<>();
+    private final List<UUID> providerCourts = new ArrayList<>();
 
     @BeforeEach void setup() {
         listeners.stop();
@@ -62,6 +64,7 @@ class BookingNotificationConsumerIntegrationTest extends BaseIntegrationTest {
     @AfterEach void cleanup() {
         listeners.getListenerContainer("bookingNotificationConsumer").stop();
         purgeQueues();
+        for (UUID court : providerCourts) jdbc.update("DELETE FROM courts WHERE id=?", court);
         for (UUID recipient : recipients) {
             jdbc.update("DELETE FROM processed_email_deliveries WHERE outbox_event_id IN (SELECT event_id FROM outbox_events WHERE aggregate_id IN (SELECT id::text FROM notifications WHERE recipient_id = ?))", recipient);
             jdbc.update("DELETE FROM outbox_events WHERE event_type = 'notification.booking-email-requested' AND aggregate_id IN (SELECT id::text FROM notifications WHERE recipient_id = ?)", recipient);
@@ -70,8 +73,86 @@ class BookingNotificationConsumerIntegrationTest extends BaseIntegrationTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(strings = { "booking.confirmed", "booking.cancelled" })
+    void providerNotificationsAreAtomicDeduplicatedAndOnlyExposeOwnedSlots(String eventType) throws Exception {
+        UUID customer = recipient(UUID.randomUUID()), firstOwner = recipient(UUID.randomUUID()),
+                secondOwner = recipient(UUID.randomUUID());
+        UUID firstCourt = providerCourt(firstOwner, "Provider A first court"),
+                nextCourt = providerCourt(firstOwner, "Provider A second court"),
+                otherCourt = providerCourt(secondOwner, "Provider B court");
+        var slots = List.of(providerSlot(firstCourt, "100000"), providerSlot(nextCourt, "200000"),
+                providerSlot(otherCourt, "900000"));
+        var event = BookingNotificationFixtures.message(customer, eventType, slots);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            handler.handle(event);
+            throw new IllegalStateException("Rollback all recipients");
+        })).isInstanceOf(IllegalStateException.class);
+        for (UUID recipient : List.of(customer, firstOwner, secondOwner)) {
+            assertThat(count(recipient)).isZero();
+            assertThat(emailIntents(recipient)).isZero();
+        }
+        var outbox = new OutboxEvent("BOOKING", event.aggregateId(), eventType, 1,
+                mapper.writeValueAsString(event.payload()));
+        listeners.getListenerContainer("bookingNotificationConsumer").start();
+        bookingPublisher.publish(outbox);
+        bookingPublisher.publish(outbox);
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+            for (UUID recipient : List.of(customer, firstOwner, secondOwner)) assertThat(count(recipient)).isOne();
+        });
+        listeners.getListenerContainer("bookingNotificationConsumer").stop();
+        var replay = new BookingNotificationMessage(outbox.getEventId(), "BOOKING", event.aggregateId(),
+                eventType, 1, event.payload());
+        try (var executor = Executors.newFixedThreadPool(4)) {
+            var futures = new ArrayList<java.util.concurrent.Future<?>>();
+            for (int i = 0; i < 4; i++) futures.add(executor.submit(() -> handler.handle(replay)));
+            for (var future : futures) future.get(10, TimeUnit.SECONDS);
+        }
+        String type = eventType.equals("booking.confirmed") ? "PROVIDER_BOOKING_CONFIRMED" : "PROVIDER_BOOKING_CANCELLED";
+        for (UUID owner : List.of(firstOwner, secondOwner)) {
+            assertThat(count(owner)).isOne();
+            assertThat(emailIntents(owner)).isOne();
+            assertThat(jdbc.queryForObject("SELECT type FROM notifications WHERE recipient_id=?", String.class, owner))
+                    .isEqualTo(type);
+        }
+        var firstEmail = providerEmail(firstOwner);
+        assertThat(firstEmail.to()).isEqualTo(firstOwner + "@example.com");
+        assertThat(firstEmail.htmlBody()).contains("Provider A first court", "Provider A second court",
+                "300.000 VND", "13/11/2026 10:00")
+                .doesNotContain("Provider B court", "900.000 VND", "1.200.000 VND");
+        assertThat(providerEmail(secondOwner).htmlBody()).contains("Provider B court", "900.000 VND")
+                .doesNotContain("Provider A first court", "Provider A second court", "300.000 VND");
+        if (eventType.equals("booking.cancelled")) assertThat(firstEmail.htmlBody()).contains("Changed plans");
+        assertThat(emailIntents(customer)).isOne();
+    }
+
+    private dev.booking.sports.notification.email.EmailMessage providerEmail(UUID owner) {
+        String payload = jdbc.queryForObject("""
+                SELECT e.payload::text FROM outbox_events e JOIN notifications n ON e.aggregate_id=n.id::text
+                WHERE n.recipient_id=? AND e.event_type='notification.booking-email-requested'
+                """, String.class, owner);
+        return mapper.readValue(payload, dev.booking.sports.notification.email.EmailMessage.class);
+    }
+
+    private UUID providerCourt(UUID owner, String name) {
+        UUID court = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO courts(id,owner_id,sport_id,name,address,city,status)
+                VALUES (?,?,'d1000000-0000-0000-0000-000000000001',?,'Test','Test','INACTIVE')
+                """, court, owner, name);
+        providerCourts.add(court);
+        return court;
+    }
+
+    private dev.booking.sports.booking.domain.event.BookingSlotSnapshot providerSlot(UUID court, String price) {
+        return new dev.booking.sports.booking.domain.event.BookingSlotSnapshot(UUID.randomUUID(), court,
+                java.time.Instant.parse("2026-11-13T03:00:00Z"), java.time.Instant.parse("2026-11-13T04:00:00Z"),
+                new java.math.BigDecimal(price));
+    }
+
     @ParameterizedTest
-    @CsvSource({ "booking.confirmed,BOOKING_CONFIRMED", "booking.cancelled,BOOKING_CANCELLED", "booking.expired,BOOKING_EXPIRED" })
+    @CsvSource({ "booking.confirmed,BOOKING_CONFIRMED", "booking.cancelled,BOOKING_CANCELLED", "booking.expired,BOOKING_EXPIRED",
+            "booking.completed,BOOKING_COMPLETED" })
     void producerEnvelopeIsRoutedAndStoredOnceOnRepeatedPublication(String eventType, String type) throws Exception {
         UUID recipient = recipient(UUID.randomUUID());
         var event = BookingNotificationFixtures.message(recipient, eventType);
@@ -98,18 +179,25 @@ class BookingNotificationConsumerIntegrationTest extends BaseIntegrationTest {
         var email = (dev.booking.sports.notification.email.EmailQueueMessage) emailConverter.fromMessage(rawEmail);
         assertThat(email.email().to()).isEqualTo(recipient + "@example.com");
         assertThat(email.email().subject()).contains("BK-TEST-001");
-        assertThat(email.email().htmlBody()).contains("300.000 VND", "BK-TEST-001");
+        assertThat(email.email().htmlBody()).contains("BK-TEST-001");
+        if (eventType.equals("booking.completed")) {
+            assertThat(email.email().htmlBody()).contains("Lượt đặt sân đã hoàn thành",
+                    "/bookings/" + event.aggregateId(), "Xem booking và đánh giá sân").doesNotContain("300.000 VND");
+        } else {
+            assertThat(email.email().htmlBody()).contains("300.000 VND");
+        }
         var sender = mock(dev.booking.sports.notification.email.EmailSender.class);
-        var emailConsumer = new EmailConsumer(sender, emailDedup, emailConverter, emailRecovery);
+        var emailConsumer = new EmailConsumer(sender, emailDedup, emailConverter, emailRecovery, reminderEligibility);
         var channel = mock(com.rabbitmq.client.Channel.class);
         emailConsumer.consume(rawEmail, channel, 42L);
         emailConsumer.consume(rawEmail, channel, 43L);
         verify(sender, times(1)).send(email.email());
     }
 
-    @Test void concurrentHandlerTransactionsDeduplicateAndDoNotResetReadState() throws Exception {
+    @ParameterizedTest @ValueSource(strings = { "booking.confirmed", "booking.completed" })
+    void concurrentHandlerTransactionsDeduplicateAndDoNotResetReadState(String eventType) throws Exception {
         UUID recipient = recipient(UUID.randomUUID());
-        var event = BookingNotificationFixtures.message(recipient, "booking.confirmed");
+        var event = BookingNotificationFixtures.message(recipient, eventType);
         try (var executor = Executors.newFixedThreadPool(4)) {
             var futures = new ArrayList<java.util.concurrent.Future<?>>();
             for (int i = 0; i < 8; i++) futures.add(executor.submit(() -> handler.handle(event)));
@@ -124,9 +212,10 @@ class BookingNotificationConsumerIntegrationTest extends BaseIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT read_at IS NOT NULL FROM notifications WHERE recipient_id = ?", Boolean.class, recipient)).isTrue();
     }
 
-    @Test void notificationAndEmailIntentRollBackTogetherAndCanBeRetried() {
+    @ParameterizedTest @ValueSource(strings = { "booking.confirmed", "booking.completed" })
+    void notificationAndEmailIntentRollBackTogetherAndCanBeRetried(String eventType) {
         UUID recipient = recipient(UUID.randomUUID());
-        var event = BookingNotificationFixtures.message(recipient, "booking.confirmed");
+        var event = BookingNotificationFixtures.message(recipient, eventType);
         var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
         long previousIntents = outboxes.countByEventType("notification.booking-email-requested");
         assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {

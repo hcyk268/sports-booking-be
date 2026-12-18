@@ -13,6 +13,7 @@ import dev.booking.sports.notification.config.NotificationRabbitConfig;
 import dev.booking.sports.notification.delivery.EmailDeliveryDedupService;
 import dev.booking.sports.notification.email.EmailQueueMessage;
 import dev.booking.sports.notification.email.EmailSender;
+import dev.booking.sports.booking.publicapi.BookingReminderEligibility;
 import dev.booking.sports.notification.service.EmailRecoveryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +29,7 @@ public class EmailConsumer {
     private final EmailDeliveryDedupService deliveryDedupService;
     private final JacksonJsonMessageConverter converter;
     private final EmailRecoveryService recovery;
+    private final BookingReminderEligibility reminderEligibility;
 
     // Convert inside the listener so malformed messages also use confirmed DLQ publication.
     @RabbitListener(queues = NotificationRabbitConfig.EMAIL_QUEUE, messageConverter = "rawEmailMessageConverter")
@@ -43,10 +45,8 @@ public class EmailConsumer {
                 throw new MessageConversionException("Invalid email queue message");
             }
             raw.getMessageProperties().setMessageId(message.outboxEventId().toString());
-            boolean sent = deliveryDedupService.deliverOnce(message.outboxEventId(), () -> emailSender.send(message.email()));
-            if (sent) {
-                log.info("event=email.send_accepted eventId={}", message.outboxEventId());
-            } else {
+            boolean processed = deliveryDedupService.deliverOnce(message.outboxEventId(), () -> sendIfEligible(message));
+            if (!processed) {
                 log.debug("event=email.duplicate_skipped eventId={}", message.outboxEventId());
             }
         } catch (RuntimeException failure) {
@@ -65,5 +65,16 @@ public class EmailConsumer {
         }
         // The send transaction or retry/DLQ publication has completed before ACK.
         channel.basicAck(deliveryTag, false);
+    }
+
+    private void sendIfEligible(EmailQueueMessage message) {
+        var reminder = message.email().reminder();
+        if (reminder != null && !reminderEligibility.canRemind(
+                reminder.bookingId(), reminder.customerId(), reminder.startAt())) {
+            log.info("event=email.reminder_skipped eventId={}", message.outboxEventId());
+            return;
+        }
+        emailSender.send(message.email());
+        log.info("event=email.send_accepted eventId={}", message.outboxEventId());
     }
 }

@@ -9,11 +9,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -25,12 +26,16 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import dev.booking.sports.booking.api.error.BookingErrorCode;
+import dev.booking.sports.booking.config.BookingHoldProperties;
+import dev.booking.sports.booking.config.BookingProperties;
 import dev.booking.sports.booking.domain.event.BookingHeldEvent;
 import dev.booking.sports.booking.domain.event.BookingOutboxMessageTypes;
 import dev.booking.sports.booking.domain.model.Booking;
 import dev.booking.sports.booking.domain.repository.BookingRepository;
 import dev.booking.sports.booking.domain.repository.BookingSlotRepository;
+import dev.booking.sports.court.publicapi.CourtFacade;
 import dev.booking.sports.court.publicapi.CourtSlotQuote;
+import dev.booking.sports.court.publicapi.CourtSlotSelection;
 import dev.booking.sports.shared.exception.ApiException;
 import dev.booking.sports.shared.outbox.OutboxService;
 
@@ -40,25 +45,28 @@ class BookingCreationTransactionTest {
     @Mock private BookingRepository bookingRepository;
     @Mock private BookingSlotRepository bookingSlotRepository;
     @Mock private OutboxService outboxService;
+    @Mock private CourtFacade courts;
+
+    private final UUID courtId = UUID.randomUUID();
+    private final ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");
+    private final CourtSlotSelection slot = new CourtSlotSelection(
+            LocalDate.now(zone).plusDays(2), LocalTime.of(8, 0), LocalTime.of(10, 0));
 
     private BookingCreationTransaction transaction;
 
     @BeforeEach
     void setUp() {
         transaction = new BookingCreationTransaction(
-                bookingRepository, bookingSlotRepository, outboxService);
+                bookingRepository, bookingSlotRepository, outboxService, courts,
+                new BookingProperties(zone), new BookingHoldProperties(Duration.ofMinutes(10), null));
+        when(courts.quoteBookableSlots(courtId, List.of(slot)))
+                .thenReturn(Optional.of(List.of(new CourtSlotQuote(courtId, slot.date(),
+                        slot.startTime(), slot.endTime(), new BigDecimal("200000"), "VND"))));
     }
 
     @Test
     void savesHeldBookingAndOutboxSnapshot() {
         UUID customerId = UUID.randomUUID();
-        UUID courtId = UUID.randomUUID();
-        Instant now = Instant.parse("2026-10-25T01:00:00Z");
-        Instant expiry = now.plusSeconds(600);
-        LocalDate date = LocalDate.of(2026, 10, 26);
-        CourtSlotQuote quote = new CourtSlotQuote(
-                courtId, date, LocalTime.of(8, 0), LocalTime.of(10, 0),
-                new BigDecimal("200000"), "VND");
         when(bookingRepository.saveAndFlush(any(Booking.class)))
                 .thenAnswer(invocation -> {
                     Booking booking = invocation.getArgument(0);
@@ -69,8 +77,7 @@ class BookingCreationTransactionTest {
                 });
 
         var response = transaction.create(
-                customerId, "key-1", "a".repeat(64), List.of(quote),
-                ZoneId.of("Asia/Ho_Chi_Minh"), now, expiry);
+                customerId, "key-1", "a".repeat(64), courtId, List.of(slot));
 
         assertThat(response.customerId()).isEqualTo(customerId);
         assertThat(response.status().name()).isEqualTo("HELD");
@@ -86,26 +93,20 @@ class BookingCreationTransactionTest {
                 event.capture());
         assertThat(event.getValue().slots().getFirst().bookingSlotId())
                 .isEqualTo(response.slots().getFirst().id());
-        assertThat(event.getValue().holdExpiresAt()).isEqualTo(expiry);
+        assertThat(event.getValue().holdExpiresAt()).isEqualTo(response.holdExpiresAt());
+        assertThat(response.holdExpiresAt()).isEqualTo(event.getValue().occurredAt().plusSeconds(600));
     }
 
     @Test
     void rejectsOverlapBeforeWritingBookingOrOutbox() {
         UUID customerId = UUID.randomUUID();
-        UUID courtId = UUID.randomUUID();
-        Instant now = Instant.parse("2026-10-25T01:00:00Z");
-        LocalDate date = LocalDate.of(2026, 10, 26);
-        CourtSlotQuote quote = new CourtSlotQuote(
-                courtId, date, LocalTime.of(8, 0), LocalTime.of(10, 0),
-                new BigDecimal("200000"), "VND");
         when(bookingSlotRepository.findOverlapping(
                 eq(courtId), any(), any(), any()))
                 .thenReturn(List.of(org.mockito.Mockito.mock(
                         dev.booking.sports.booking.domain.model.BookingSlot.class)));
 
         assertThatThrownBy(() -> transaction.create(
-                customerId, "key-1", "a".repeat(64), List.of(quote),
-                ZoneId.of("Asia/Ho_Chi_Minh"), now, now.plusSeconds(600)))
+                customerId, "key-1", "a".repeat(64), courtId, List.of(slot)))
                 .isInstanceOfSatisfying(ApiException.class, exception ->
                         assertThat(exception.getErrorCode())
                                 .isEqualTo(BookingErrorCode.BOOKING_SLOT_UNAVAILABLE));

@@ -2,7 +2,9 @@ package dev.booking.sports.booking.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -23,6 +25,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import dev.booking.sports.booking.api.dto.request.CreateBookingHoldRequest;
 import dev.booking.sports.booking.api.dto.request.CancelBookingRequest;
@@ -31,12 +34,49 @@ import dev.booking.sports.booking.api.error.BookingErrorCode;
 import dev.booking.sports.booking.domain.enums.BookingSlotStatus;
 import dev.booking.sports.booking.domain.enums.BookingStatus;
 import dev.booking.sports.booking.domain.repository.BookingRepository;
+import dev.booking.sports.booking.publicapi.BookingPaymentFacade;
+import dev.booking.sports.court.api.dto.request.CreateCourtClosureRequest;
+import dev.booking.sports.court.api.error.CourtErrorCode;
+import dev.booking.sports.court.application.CourtClosureService;
 import dev.booking.sports.shared.exception.ApiException;
 import dev.booking.sports.shared.exception.ConcurrencyErrorCode;
+import dev.booking.sports.shared.exception.ErrorCode;
 
 @SpringBootTest
 @ActiveProfiles("test")
 class BookingCreateDatabaseTest {
+    @Autowired private BookingCompletionService completion;
+
+    @Test
+    void scheduledCompletionSkipsLockedAndFutureBookingsAndEmitsOnce() throws Exception {
+        var held = createService.createBooking(firstCustomerId, "scheduled", request(slot(8, 10), slot(12, 14)));
+        UUID id = held.id();
+        payments.startPayment(firstCustomerId, id, Instant.now());
+        transactions.executeWithoutResult(tx -> {
+            payments.lockForPayment(id).orElseThrow();
+            assertThat(payments.confirmPayment(id, Instant.now())).isTrue();
+        });
+        for (var slot : held.slots()) {
+            assertThat(completion.completeDueBatch(100)).isZero();
+            jdbc.update("""
+                    update booking_slots set start_at=start_at-interval '32 days',
+                    end_at=end_at-interval '32 days' where id=?
+                    """, slot.id());
+        }
+        transactions.executeWithoutResult(tx -> {
+            bookingRepository.findByIdForUpdate(id).orElseThrow();
+            assertThat(CompletableFuture.supplyAsync(() -> completion.completeDueBatch(100))
+                    .orTimeout(5, TimeUnit.SECONDS).join()).isZero();
+        });
+        assertThat(completion.completeDueBatch(100)).isOne();
+        assertThat(completion.completeDueBatch(100)).isZero();
+        assertThat(jdbc.queryForObject("select status from bookings where id=?", String.class, id))
+                .isEqualTo("COMPLETED");
+        completion.complete(id, viewer(ownerId, BookingActorRole.PROVIDER));
+        assertThat(jdbc.queryForObject("""
+                select count(*) from outbox_events where aggregate_id=? and event_type='booking.completed'
+                """, Integer.class, id.toString())).isOne();
+    }
 
     @Autowired
     private BookingCreateService createService;
@@ -46,6 +86,10 @@ class BookingCreateDatabaseTest {
 
     @Autowired
     private BookingExpiryService expiryService;
+
+    @Autowired private BookingPaymentFacade payments;
+    @Autowired private CourtClosureService closures;
+    @Autowired private TransactionTemplate transactions;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -105,11 +149,88 @@ class BookingCreateDatabaseTest {
         jdbc.update("delete from booking_slots where court_id = ?", courtId);
         jdbc.update("delete from bookings where customer_id in (?, ?)",
                 firstCustomerId, secondCustomerId);
+        jdbc.update("delete from court_closures where court_id = ?", courtId);
         jdbc.update("delete from court_price_rules where court_id = ?", courtId);
         jdbc.update("delete from court_operating_hours where court_id = ?", courtId);
         jdbc.update("delete from courts where id = ?", courtId);
         jdbc.update("delete from users where id in (?, ?, ?)",
                 ownerId, firstCustomerId, secondCustomerId);
+    }
+
+    private void closeCourt(int start, int end) {
+        closures.createClosure(ownerId, courtId, new CreateCourtClosureRequest(
+                date, LocalTime.of(start, 0), LocalTime.of(end, 0), "Maintenance"));
+    }
+
+    private void assertClosureConflict(int start, int end) {
+        assertThatThrownBy(() -> closeCourt(start, end))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getErrorCode())
+                        .isEqualTo(CourtErrorCode.COURT_CLOSURE_BOOKING_CONFLICT));
+    }
+
+    @Test
+    void protectsOccupiedSlotsThroughCheckoutAndConfirmationIncludingPartialOverlaps() {
+        var hold = createService.createBooking(firstCustomerId, "protected", request(slot(8, 10), slot(12, 14)));
+        assertClosureConflict(8, 10);
+        payments.startPayment(firstCustomerId, hold.id(), Instant.now());
+        assertClosureConflict(11, 13);
+        transactions.executeWithoutResult(tx -> {
+            payments.lockForPayment(hold.id()).orElseThrow();
+            assertThat(payments.confirmPayment(hold.id(), Instant.now())).isTrue();
+        });
+        assertClosureConflict(13, 15);
+        assertClosureConflict(7, 15);
+        assertThat(closures.getClosures(ownerId, courtId, date)).isEmpty();
+        closeCourt(10, 12);
+        assertThat(closures.getClosures(ownerId, courtId, date)).hasSize(1);
+        assertThat(bookingRepository.findById(hold.id()).orElseThrow().getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+    }
+
+    @Test
+    void closureAllowedOnlyAfterCancellationOrExpiryReleasesSlots() {
+        var first = createService.createBooking(firstCustomerId, "cancel", request(slot(8, 10)));
+        cancellationService.cancelBooking(viewer(firstCustomerId, BookingActorRole.CUSTOMER),
+                first.id(), new CancelBookingRequest(first.version(), "Change of plans"));
+        var second = createService.createBooking(secondCustomerId, "expire", request(slot(10, 12)));
+        jdbc.update("update bookings set hold_expires_at = now() - interval '1 second' where id=?", second.id());
+        assertClosureConflict(8, 12);
+        expiryService.expireBatch(25);
+        closeCourt(8, 12);
+        assertThat(closures.getClosures(ownerId, courtId, date)).hasSize(1);
+    }
+
+    @Test
+    void bookingWaitsForConcurrentClosureAndRejectsTheClosedSlot() throws Exception {
+        assertCompetingWrite(() -> closeCourt(9, 11),
+                () -> createService.createBooking(firstCustomerId, "lost", request(slot(8, 10))),
+                BookingErrorCode.BOOKING_SLOT_NOT_BOOKABLE);
+        assertThat(jdbc.queryForObject("select count(*) from booking_slots where court_id=?", Integer.class, courtId))
+                .isZero();
+    }
+
+    @Test
+    void closureWaitsForConcurrentHoldAndRejectsTheOccupiedSlot() throws Exception {
+        assertCompetingWrite(() -> createService.createBooking(firstCustomerId, "won", request(slot(8, 10))),
+                () -> closeCourt(9, 11), CourtErrorCode.COURT_CLOSURE_BOOKING_CONFLICT);
+        assertThat(closures.getClosures(ownerId, courtId, date)).isEmpty();
+    }
+
+    private void assertCompetingWrite(Runnable first, Runnable second, ErrorCode conflict) throws Exception {
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var result = transactions.execute(tx -> {
+                first.run();
+                var competing = executor.submit(() -> assertThatThrownBy(second::run)
+                        .isInstanceOfSatisfying(ApiException.class,
+                                error -> assertThat(error.getErrorCode()).isEqualTo(conflict)));
+                // Commit only after PostgreSQL sees the other writer waiting on this transaction.
+                await().pollInSameThread().atMost(10, TimeUnit.SECONDS).until(() -> jdbc.queryForObject("""
+                        select exists (select 1 from pg_stat_activity
+                            where pg_backend_pid() = any(pg_blocking_pids(pid)))
+                        """, Boolean.class));
+                return competing;
+            });
+            result.get(10, TimeUnit.SECONDS);
+        }
     }
 
     @Test
@@ -247,6 +368,35 @@ class BookingCreateDatabaseTest {
         assertThat(expiryService.expireBatch(25)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select status from booking_slots where booking_id=?", String.class, held.id()))
                 .isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void rejectsCancellationForAllRolesAfterFirstSlotEndsEvenWithAnotherSlotInFuture() {
+        var held = createService.createBooking(firstCustomerId, "started", request(slot(8, 10), slot(12, 14)));
+        payments.startPayment(firstCustomerId, held.id(), Instant.now());
+        transactions.executeWithoutResult(tx -> {
+            payments.lockForPayment(held.id()).orElseThrow();
+            assertThat(payments.confirmPayment(held.id(), Instant.now())).isTrue();
+        });
+        jdbc.update("""
+                update booking_slots set start_at=now()-interval '2 hours', end_at=now()-interval '1 hour'
+                where id=?
+                """, held.slots().getFirst().id());
+        var version = bookingRepository.findById(held.id()).orElseThrow().getVersion();
+        for (var viewer : List.of(viewer(firstCustomerId, BookingActorRole.CUSTOMER),
+                viewer(ownerId, BookingActorRole.PROVIDER), viewer(secondCustomerId, BookingActorRole.ADMIN))) {
+            assertThatThrownBy(() -> cancellationService.cancelBooking(viewer, held.id(),
+                    new CancelBookingRequest(version, "Change")))
+                    .isInstanceOfSatisfying(ApiException.class, error ->
+                            assertThat(error.getErrorCode()).isEqualTo(BookingErrorCode.BOOKING_ALREADY_STARTED));
+        }
+        var booking = bookingRepository.findWithSlotsById(held.id()).orElseThrow();
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(booking.getVersion()).isEqualTo(version);
+        assertThat(booking.getSlots()).allMatch(slot -> slot.getStatus() == BookingSlotStatus.CONFIRMED);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from outbox_events where aggregate_id=? and event_type='booking.cancelled'
+                """, Integer.class, held.id().toString())).isZero();
     }
 
     @Test

@@ -8,6 +8,8 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface CourtFacade {
+    List<CourtOwner> findOwners(Collection<UUID> courtIds);
+
     boolean isPublished(UUID courtId);
 
     CourtDailySchedule getDailySchedule(UUID courtId, LocalDate date);

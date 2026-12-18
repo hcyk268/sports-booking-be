@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.SQLException;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
@@ -17,11 +16,8 @@ import org.springframework.stereotype.Service;
 import dev.booking.sports.booking.api.dto.request.CreateBookingHoldRequest;
 import dev.booking.sports.booking.api.dto.response.BookingResponse;
 import dev.booking.sports.booking.api.error.BookingErrorCode;
-import dev.booking.sports.booking.config.BookingHoldProperties;
-import dev.booking.sports.booking.config.BookingProperties;
 import dev.booking.sports.booking.domain.repository.BookingRepository;
 import dev.booking.sports.booking.infrastructure.redis.BookingLockManager;
-import dev.booking.sports.court.publicapi.CourtFacade;
 import dev.booking.sports.court.publicapi.CourtSlotSelection;
 import dev.booking.sports.shared.exception.ApiException;
 
@@ -32,11 +28,8 @@ import lombok.RequiredArgsConstructor;
 public class BookingCreateService {
 
     private final BookingRepository bookingRepository;
-    private final CourtFacade courtFacade;
     private final BookingLockManager lockManager;
     private final BookingCreationTransaction creationTransaction;
-    private final BookingProperties bookingProperties;
-    private final BookingHoldProperties holdProperties;
 
     public BookingResponse createBooking(UUID customerId, String idempotencyKey, CreateBookingHoldRequest request) {
         List<CourtSlotSelection> selections = normalize(request);
@@ -52,38 +45,15 @@ public class BookingCreateService {
                 return BookingResponse.from(existing.get());
             }
 
-            var quotes = courtFacade.quoteBookableSlots(request.courtId(), selections)
-                    .orElseThrow(() -> new ApiException(BookingErrorCode.BOOKING_SLOT_NOT_BOOKABLE));
-
             List<String> slotKeys = selections.stream()
                     .map(slot -> "booking:slot:" + request.courtId()
                             + ":" + slot.date() + ":" + slot.startTime() + ":" + slot.endTime())
                     .toList();
 
             try (var slotLocks = lockManager.acquireSlots(slotKeys)) {
-                Instant now = Instant.now();
-
-                Instant earliestStart = selections.getFirst().date()
-                        .atTime(selections.getFirst().startTime())
-                        .atZone(bookingProperties.zoneId()).toInstant();
-                if (!earliestStart.isAfter(now)) {
-                    throw new ApiException(BookingErrorCode.INVALID_BOOKING_SLOTS);
-                }
-
-                Instant holdExpiresAt = now.plus(holdProperties.duration());
-                if (holdExpiresAt.isAfter(earliestStart)) {
-                    holdExpiresAt = earliestStart;
-                }
-
                 try {
                     return creationTransaction.create(
-                            customerId,
-                            idempotencyKey,
-                            requestHash,
-                            quotes,
-                            bookingProperties.zoneId(),
-                            now,
-                            holdExpiresAt);
+                            customerId, idempotencyKey, requestHash, request.courtId(), selections);
                 } catch (DataIntegrityViolationException exception) {
                     if (hasSqlState(exception, "23P01")) {
                         throw new ApiException(BookingErrorCode.BOOKING_SLOT_UNAVAILABLE);

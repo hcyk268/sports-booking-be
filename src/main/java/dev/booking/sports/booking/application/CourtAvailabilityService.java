@@ -2,12 +2,14 @@ package dev.booking.sports.booking.application;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import dev.booking.sports.booking.api.dto.response.CourtAvailabilityResponse;
@@ -18,11 +20,12 @@ import dev.booking.sports.booking.domain.model.BookingSlot;
 import dev.booking.sports.booking.domain.repository.BookingSlotRepository;
 import dev.booking.sports.court.publicapi.CourtDailySchedule;
 import dev.booking.sports.court.publicapi.CourtFacade;
+import dev.booking.sports.court.publicapi.CourtOccupancy;
 import lombok.RequiredArgsConstructor;
 
 @Service
 @RequiredArgsConstructor
-public class CourtAvailabilityService {
+public class CourtAvailabilityService implements CourtOccupancy {
 
     private static final List<BookingSlotStatus> OCCUPYING_STATUSES =
             Stream.of(BookingSlotStatus.values()).filter(BookingSlotStatus::occupiesCourt).toList();
@@ -30,6 +33,15 @@ public class CourtAvailabilityService {
     private final CourtFacade courtFacade;
     private final BookingSlotRepository bookingSlotRepository;
     private final BookingProperties bookingProperties;
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean overlaps(UUID courtId, LocalDate date, LocalTime start, LocalTime end) {
+        var zone = bookingProperties.zoneId();
+        return !bookingSlotRepository.findOverlapping(courtId,
+                date.atTime(start).atZone(zone).toInstant(),
+                date.atTime(end).atZone(zone).toInstant(), OCCUPYING_STATUSES).isEmpty();
+    }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CourtAvailabilityResponse getAvailability(UUID courtId, LocalDate date) {

@@ -25,6 +25,8 @@ public enum BookingErrorCode implements ErrorCode {
 
     BOOKING_CANCELLATION_NOT_ALLOWED(HttpStatus.CONFLICT, "Booking cannot be cancelled in its current state"),
 
+    BOOKING_ALREADY_STARTED(HttpStatus.CONFLICT, "Booking cannot be cancelled once the first slot has started"),
+
     BOOKING_COMPLETION_NOT_ALLOWED(HttpStatus.CONFLICT, "Only confirmed bookings whose slots have ended can be completed"),
 
     BOOKING_PAYMENT_NOT_ALLOWED(HttpStatus.CONFLICT, "Booking is not open for payment"),

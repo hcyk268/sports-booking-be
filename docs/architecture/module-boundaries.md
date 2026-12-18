@@ -18,7 +18,7 @@ modifier alone is insufficient. `shared` is an open module.
 | `booking` | `shared`, `court :: api` | Holds, occupancy, price snapshots, lifecycle and status history |
 | `payment` | `shared`, `booking :: api`, `booking :: events` | Obligations, attempts, receipts, IPN inbox, settlement and refund records |
 | `review` | `shared`, `booking :: api`, `court :: api` | Ratings, comments, replies, soft deletion and visibility moderation |
-| `notification` | `shared`, `identity :: events`, `identity :: api`, `booking :: events` | User inbox, realtime hints, email rendering, delivery and deduplication |
+| `notification` | `shared`, `identity :: events`, `identity :: api`, `booking :: events`, `booking :: api`, `court :: api` | User inbox, realtime hints, email rendering, delivery and deduplication |
 | `ai` | `shared`, `identity :: api`, `court :: api`, `booking :: api`, `payment :: api` | Assistant prompt, persisted chat runs, query/preparation tools, verified actor context and LLM integration |
 | `shared` | No feature module | Envelopes, errors, persistence helpers, rate limiting, outbox and upload infrastructure |
 
@@ -31,10 +31,10 @@ Cross-module identifiers are UUID values rather than JPA entity relationships.
 | --- | --- | --- |
 | `identity :: api` | `EmailRecipientDirectory`, `StreamSessionVerifier`, `CurrentActorProvider` and immutable `CurrentActor` | `notification`, `ai` |
 | `identity :: events` | Identity email intents and `IdentityOutboxMessageTypes` | `notification` |
-| `court :: api` | `CourtFacade` for schedules/ownership; `CourtDiscoveryFacade` for public search/options/details | `booking`, `review`, `ai` |
-| `booking :: api` | `BookingPaymentFacade`, `ReviewEligibility`, `BookingCustomerFacade`, `BookingActionFacade` quotations and confirmed operations | `payment`, `review`, `ai` |
+| `court :: api` | `CourtFacade` for schedules/ownership; `CourtDiscoveryFacade` for public search/options/details | `booking`, `review`, `ai`, `notification` |
+| `booking :: api` | `BookingPaymentFacade`, `ReviewEligibility`, `BookingReminderEligibility`, `BookingCustomerFacade`, `BookingActionFacade` quotations and confirmed operations | `payment`, `review`, `ai`, `notification` |
 | `payment :: api` | `PaymentCustomerFacade` and `PaymentActionFacade` checkout quotations/confirmed operations | `ai` |
-| `booking :: events` | Held, confirmed, cancelled and expired payloads; `BookingOutboxMessageTypes` | `payment`, `notification` |
+| `booking :: events` | Held, confirmed, cancelled, expired, completed and reminder-due payloads; `BookingOutboxMessageTypes` | `payment`, `notification` |
 | `payment :: events` | Payment succeeded/review-required payloads and message types | No current feature-module consumer |
 | `ai :: api` | `AiAssistant` for single-turn assistance with server-owned instructions | No current feature-module consumer |
 
@@ -45,10 +45,19 @@ the court's daily schedule through `CourtFacade` with occupying booking slots in
 read-only repeatable-read transaction. Court does not depend on booking; its
 `/schedule` endpoint remains configuration-only.
 
+Court defines the `CourtOccupancy` interface. Booking implements it to check occupied
+slots in the booking time zone. Closure creation holds a write lock on the court
+row while checking occupancy and saving the closure. Booking creation takes a
+shared lock on that row before reading the schedule and keeps it until commit.
+This allows concurrent holds while preventing a closure from invalidating a quote
+between the schedule check and the slot insert.
+
 Booking owns reservation state; payment owns financial state. Payment uses the booking
 facade to authorize access, lock booking before payment, and apply validated transitions
 within the same transaction. Cancellation cleanup consumes `booking.cancelled` and
 verifies the cancelled booking through `lockCancelledBooking` before updating payment.
+It verifies the persisted actor and court ownership through `isCourtOwnerCancellation`
+before requesting the remaining settled amount as a manual refund.
 Payment must not write booking tables directly.
 
 Payment query repositories currently join booking/court tables through read-only

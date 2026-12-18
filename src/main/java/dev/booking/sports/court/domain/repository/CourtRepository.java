@@ -68,6 +68,10 @@ public interface CourtRepository
             UUID ownerId,
             Collection<UUID> courtIds);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select c from Court c where c.id = :courtId")
+    Optional<Court> findForBooking(@Param("courtId") UUID courtId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Court c where c.id = :courtId and c.ownerId = :ownerId")
     Optional<Court> findOwnedCourtForUpdate(
