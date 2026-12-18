@@ -1,6 +1,7 @@
 package dev.booking.sports.notification.application;
 
 import java.util.UUID;
+import java.util.function.Function;
 import dev.booking.sports.identity.publicapi.EmailRecipientDirectory;
 import dev.booking.sports.notification.email.BookingEmailDetails;
 import dev.booking.sports.notification.email.BookingEmailMessageTypes;
@@ -14,6 +15,8 @@ import org.springframework.util.Assert;
 
 import dev.booking.sports.booking.domain.event.BookingCancelledEvent;
 import dev.booking.sports.booking.domain.event.BookingConfirmedEvent;
+import dev.booking.sports.booking.domain.event.BookingCompletedEvent;
+import dev.booking.sports.notification.service.EmailTemplateService.RenderedEmail;
 import dev.booking.sports.booking.domain.event.BookingExpiredEvent;
 import dev.booking.sports.booking.domain.event.BookingOutboxMessageTypes;
 import dev.booking.sports.notification.consumer.BookingNotificationMessage;
@@ -53,21 +56,31 @@ public class BookingNotificationHandler {
         Plan plan = switch (message.eventType()) {
             case BookingOutboxMessageTypes.BOOKING_CONFIRMED -> {
                 var event = objectMapper.treeToValue(message.payload(), BookingConfirmedEvent.class);
-                yield new Plan(notification(message, event.bookingId(), event.customerId(), "BOOKING_CONFIRMED",
+                yield detailedPlan(notification(message, event.bookingId(), event.customerId(), "BOOKING_CONFIRMED",
                         "Đặt sân thành công", "Đơn đặt sân " + event.bookingCode() + " đã được xác nhận."),
                         new BookingEmailDetails(event.bookingCode(), event.totalAmount(), event.currency(), event.slots(), null));
             }
             case BookingOutboxMessageTypes.BOOKING_CANCELLED -> {
                 var event = objectMapper.treeToValue(message.payload(), BookingCancelledEvent.class);
-                yield new Plan(notification(message, event.bookingId(), event.customerId(), "BOOKING_CANCELLED",
+                yield detailedPlan(notification(message, event.bookingId(), event.customerId(), "BOOKING_CANCELLED",
                         "Đặt sân đã bị hủy", "Đơn đặt sân " + event.bookingCode() + " đã bị hủy."),
                         new BookingEmailDetails(event.bookingCode(), event.totalAmount(), event.currency(), event.slots(), event.cancellationReason()));
             }
             case BookingOutboxMessageTypes.BOOKING_EXPIRED -> {
                 var event = objectMapper.treeToValue(message.payload(), BookingExpiredEvent.class);
-                yield new Plan(notification(message, event.bookingId(), event.customerId(), "BOOKING_EXPIRED",
+                yield detailedPlan(notification(message, event.bookingId(), event.customerId(), "BOOKING_EXPIRED",
                         "Đặt sân đã hết hạn", "Đơn đặt sân " + event.bookingCode() + " đã hết thời gian thanh toán."),
                         new BookingEmailDetails(event.bookingCode(), event.totalAmount(), event.currency(), event.slots(), null));
+            }
+            case BookingOutboxMessageTypes.BOOKING_COMPLETED -> {
+                var event = objectMapper.treeToValue(message.payload(), BookingCompletedEvent.class);
+                Assert.notNull(event.completedAt(), "Completion time is required");
+                Assert.hasText(event.bookingCode(), "Booking code is required");
+                var notification = notification(message, event.bookingId(), event.customerId(), "BOOKING_COMPLETED",
+                        "Lượt đặt sân đã hoàn thành", "Đơn đặt sân " + event.bookingCode()
+                                + " đã hoàn thành. Hãy chia sẻ đánh giá về sân bạn vừa sử dụng.");
+                yield new Plan(notification, name -> templates.renderCompleted(name, notification.getTitle(),
+                        notification.getBody(), event.bookingId(), event.bookingCode(), event.completedAt()));
             }
             default -> throw new IllegalArgumentException("Unsupported booking notification event type");
         };
@@ -84,7 +97,7 @@ public class BookingNotificationHandler {
 
         var recipient = recipients.findByUserId(notification.getRecipientId())
                 .orElseThrow(() -> new IllegalStateException("Booking email recipient is unavailable"));
-        var rendered = templates.render(recipient.fullName(), notification.getTitle(), notification.getBody(), plan.details());
+        var rendered = plan.renderEmail().apply(recipient.fullName());
         outbox.enqueue(BookingEmailMessageTypes.AGGREGATE_TYPE, notificationId, BookingEmailMessageTypes.REQUESTED,
                 BookingEmailMessageTypes.VERSION,
                 new EmailMessage(recipient.email(), recipient.fullName(), rendered.subject(), rendered.htmlBody()));
@@ -92,7 +105,12 @@ public class BookingNotificationHandler {
                 NotificationChangedEvent.Action.CREATED, notificationId));
     }
 
-    private record Plan(Notification notification, BookingEmailDetails details) {}
+    private Plan detailedPlan(Notification notification, BookingEmailDetails details) {
+        return new Plan(notification, name ->
+                templates.render(name, notification.getTitle(), notification.getBody(), details));
+    }
+
+    private record Plan(Notification notification, Function<String, RenderedEmail> renderEmail) {}
 
     private Notification notification(BookingNotificationMessage message, UUID bookingId, UUID recipientId,
             String type, String title, String body) {

@@ -22,7 +22,8 @@ class BookingEmailTemplateServiceTest {
         resolver.setCharacterEncoding("UTF-8");
         var engine = new SpringTemplateEngine();
         engine.setTemplateResolver(resolver);
-        return new BookingEmailTemplateService(engine, ZoneId.of("Asia/Ho_Chi_Minh"));
+        return new BookingEmailTemplateService(engine, ZoneId.of("Asia/Ho_Chi_Minh"),
+                "https://sports.example.com/app", "/my-bookings");
     }
 
     @Test void rendersAmountLocalSlotTimesAndEscapesUntrustedText() {
@@ -40,5 +41,16 @@ class BookingEmailTemplateServiceTest {
         var email = templates().render("Customer", "Đặt sân thành công", "Đã xác nhận.",
                 new BookingEmailDetails("BK-002", new BigDecimal("300000"), "VND", List.of(), null));
         assertThat(email.htmlBody()).contains("BK-002", "Đã xác nhận.").doesNotContain("Lý do hủy:", "Khung giờ (");
+    }
+
+    @Test void rendersCompletionAndReviewLinkWithoutPaymentOrSlotDetails() {
+        var id = UUID.randomUUID();
+        var email = templates().renderCompleted("<b>Customer</b>", "Lượt đặt sân đã hoàn thành",
+                "Hãy chia sẻ đánh giá.", id, "<script>BK-003</script>", Instant.parse("2026-11-13T03:00:00Z"));
+        assertThat(email.subject()).contains("Lượt đặt sân đã hoàn thành");
+        assertThat(email.htmlBody()).contains("13/11/2026 10:00", "Asia/Ho_Chi_Minh",
+                "href=\"https://sports.example.com/app/my-bookings/" + id + "\"",
+                "Xem booking và đánh giá sân", "&lt;b&gt;Customer&lt;/b&gt;", "&lt;script&gt;")
+                .doesNotContain("<script>", "<b>Customer</b>", "Giá trị đơn", "Khung giờ", "Lý do hủy");
     }
 }

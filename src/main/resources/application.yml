@@ -138,6 +138,7 @@ app:
     base-url: ${APP_FRONTEND_BASE_URL:http://localhost:3000}
     verify-email-path: ${APP_FRONTEND_VERIFY_EMAIL_PATH:/verify-email}
     login-path: ${APP_FRONTEND_LOGIN_PATH:/login}
+    booking-details-path: ${APP_FRONTEND_BOOKING_DETAILS_PATH:/bookings}
 
   auth:
     verification-token-ttl: 24h

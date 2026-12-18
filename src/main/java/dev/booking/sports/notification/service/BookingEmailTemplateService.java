@@ -1,14 +1,17 @@
 package dev.booking.sports.notification.service;
 
 import java.text.NumberFormat;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
+import org.springframework.web.util.UriComponentsBuilder;
 import dev.booking.sports.notification.email.BookingEmailDetails;
 import dev.booking.sports.notification.service.EmailTemplateService.RenderedEmail;
 
@@ -16,11 +19,29 @@ import dev.booking.sports.notification.service.EmailTemplateService.RenderedEmai
 public class BookingEmailTemplateService {
     private final TemplateEngine engine;
     private final ZoneId zoneId;
+    private final String frontendBaseUrl;
+    private final String bookingDetailsPath;
 
     public BookingEmailTemplateService(TemplateEngine engine,
-            @Value("${app.booking.zone-id:Asia/Ho_Chi_Minh}") ZoneId zoneId) {
+            @Value("${app.booking.zone-id:Asia/Ho_Chi_Minh}") ZoneId zoneId,
+            @Value("${app.frontend.base-url:http://localhost:3000}") String frontendBaseUrl,
+            @Value("${app.frontend.booking-details-path:/bookings}") String bookingDetailsPath) {
         this.engine = engine;
         this.zoneId = zoneId;
+        this.frontendBaseUrl = frontendBaseUrl;
+        this.bookingDetailsPath = bookingDetailsPath;
+    }
+
+    public RenderedEmail renderCompleted(String fullName, String title, String body,
+            UUID bookingId, String bookingCode, Instant completedAt) {
+        var context = new Context();
+        var bookingUrl = UriComponentsBuilder.fromUriString(frontendBaseUrl)
+                .path(bookingDetailsPath).pathSegment(bookingId.toString()).build().toUriString();
+        context.setVariables(Map.of(
+                "fullName", fullName, "title", title, "body", body, "bookingCode", bookingCode,
+                "completedAt", DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(zoneId).format(completedAt),
+                "zoneId", zoneId.getId(), "bookingUrl", bookingUrl));
+        return new RenderedEmail(title + " – " + bookingCode, engine.process("email/booking-completed", context));
     }
 
     public RenderedEmail render(String fullName, String title, String body, BookingEmailDetails details) {

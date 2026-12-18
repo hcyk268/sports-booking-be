@@ -71,7 +71,8 @@ class BookingNotificationConsumerIntegrationTest extends BaseIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "booking.confirmed,BOOKING_CONFIRMED", "booking.cancelled,BOOKING_CANCELLED", "booking.expired,BOOKING_EXPIRED" })
+    @CsvSource({ "booking.confirmed,BOOKING_CONFIRMED", "booking.cancelled,BOOKING_CANCELLED", "booking.expired,BOOKING_EXPIRED",
+            "booking.completed,BOOKING_COMPLETED" })
     void producerEnvelopeIsRoutedAndStoredOnceOnRepeatedPublication(String eventType, String type) throws Exception {
         UUID recipient = recipient(UUID.randomUUID());
         var event = BookingNotificationFixtures.message(recipient, eventType);
@@ -98,7 +99,13 @@ class BookingNotificationConsumerIntegrationTest extends BaseIntegrationTest {
         var email = (dev.booking.sports.notification.email.EmailQueueMessage) emailConverter.fromMessage(rawEmail);
         assertThat(email.email().to()).isEqualTo(recipient + "@example.com");
         assertThat(email.email().subject()).contains("BK-TEST-001");
-        assertThat(email.email().htmlBody()).contains("300.000 VND", "BK-TEST-001");
+        assertThat(email.email().htmlBody()).contains("BK-TEST-001");
+        if (eventType.equals("booking.completed")) {
+            assertThat(email.email().htmlBody()).contains("Lượt đặt sân đã hoàn thành",
+                    "/bookings/" + event.aggregateId(), "Xem booking và đánh giá sân").doesNotContain("300.000 VND");
+        } else {
+            assertThat(email.email().htmlBody()).contains("300.000 VND");
+        }
         var sender = mock(dev.booking.sports.notification.email.EmailSender.class);
         var emailConsumer = new EmailConsumer(sender, emailDedup, emailConverter, emailRecovery);
         var channel = mock(com.rabbitmq.client.Channel.class);
@@ -107,9 +114,10 @@ class BookingNotificationConsumerIntegrationTest extends BaseIntegrationTest {
         verify(sender, times(1)).send(email.email());
     }
 
-    @Test void concurrentHandlerTransactionsDeduplicateAndDoNotResetReadState() throws Exception {
+    @ParameterizedTest @ValueSource(strings = { "booking.confirmed", "booking.completed" })
+    void concurrentHandlerTransactionsDeduplicateAndDoNotResetReadState(String eventType) throws Exception {
         UUID recipient = recipient(UUID.randomUUID());
-        var event = BookingNotificationFixtures.message(recipient, "booking.confirmed");
+        var event = BookingNotificationFixtures.message(recipient, eventType);
         try (var executor = Executors.newFixedThreadPool(4)) {
             var futures = new ArrayList<java.util.concurrent.Future<?>>();
             for (int i = 0; i < 8; i++) futures.add(executor.submit(() -> handler.handle(event)));
@@ -124,9 +132,10 @@ class BookingNotificationConsumerIntegrationTest extends BaseIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT read_at IS NOT NULL FROM notifications WHERE recipient_id = ?", Boolean.class, recipient)).isTrue();
     }
 
-    @Test void notificationAndEmailIntentRollBackTogetherAndCanBeRetried() {
+    @ParameterizedTest @ValueSource(strings = { "booking.confirmed", "booking.completed" })
+    void notificationAndEmailIntentRollBackTogetherAndCanBeRetried(String eventType) {
         UUID recipient = recipient(UUID.randomUUID());
-        var event = BookingNotificationFixtures.message(recipient, "booking.confirmed");
+        var event = BookingNotificationFixtures.message(recipient, eventType);
         var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
         long previousIntents = outboxes.countByEventType("notification.booking-email-requested");
         assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {

@@ -33,18 +33,22 @@ class BookingNotificationHandlerTest {
     private final BookingNotificationHandler handler = new BookingNotificationHandler(new ObjectMapper(), repository, recipients, templates, outbox, events);
 
     @ParameterizedTest
-    @CsvSource({ "booking.confirmed,BOOKING_CONFIRMED", "booking.cancelled,BOOKING_CANCELLED", "booking.expired,BOOKING_EXPIRED" })
+    @CsvSource({ "booking.confirmed,BOOKING_CONFIRMED", "booking.cancelled,BOOKING_CANCELLED", "booking.expired,BOOKING_EXPIRED",
+            "booking.completed,BOOKING_COMPLETED" })
     void mapsSupportedEventsToRecipientResourceAndDedupKey(String eventType, String notificationType) {
         UUID recipient = UUID.randomUUID();
         var event = BookingNotificationFixtures.message(recipient, eventType);
         when(repository.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
         when(recipients.findByUserId(recipient)).thenReturn(Optional.of(new EmailRecipient("customer@example.com", "Customer")));
         when(templates.render(eq("Customer"), anyString(), anyString(), any())).thenReturn(new RenderedEmail("Subject", "HTML"));
+        when(templates.renderCompleted(eq("Customer"), anyString(), anyString(), any(), anyString(), any()))
+                .thenReturn(new RenderedEmail("Subject", "HTML"));
         handler.handle(event);
         verify(repository).insertIfAbsent(any(UUID.class), eq(recipient), eq(notificationType), anyString(),
                 contains("BK-TEST-001"), eq("BOOKING"), eq(UUID.fromString(event.aggregateId())), eq(event.eventId()));
         verify(outbox).enqueue(eq(BookingEmailMessageTypes.AGGREGATE_TYPE), any(UUID.class),
                 eq(BookingEmailMessageTypes.REQUESTED), eq(1), eq(new EmailMessage("customer@example.com", "Customer", "Subject", "HTML")));
+        verify(events).publishEvent(any(dev.booking.sports.notification.realtime.NotificationChangedEvent.class));
     }
 
     @ParameterizedTest
@@ -62,8 +66,19 @@ class BookingNotificationHandlerTest {
         verifyNoInteractions(repository);
     }
 
-    @Test void redeliveryDoesNotQueueAnotherEmailOrLookUpRecipient() {
-        handler.handle(BookingNotificationFixtures.message(UUID.randomUUID(), "booking.confirmed"));
+    @ParameterizedTest
+    @ValueSource(strings = { "booking.confirmed", "booking.completed" })
+    void redeliveryDoesNotQueueAnotherEmailOrLookUpRecipient(String eventType) {
+        handler.handle(BookingNotificationFixtures.message(UUID.randomUUID(), eventType));
         verifyNoInteractions(recipients, templates, outbox, events);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "completedAt", "customerId", "bookingId", "bookingCode" })
+    void rejectsIncompleteCompletionBeforeInserting(String missingField) {
+        var event = BookingNotificationFixtures.message(UUID.randomUUID(), "booking.completed");
+        ((tools.jackson.databind.node.ObjectNode) event.payload()).remove(missingField);
+        assertThatThrownBy(() -> handler.handle(event)).isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(repository, recipients, templates, outbox, events);
     }
 }

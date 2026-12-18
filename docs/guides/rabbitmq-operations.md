@@ -68,7 +68,9 @@ only, so historical cancellations require a controlled backfill.
 ## Booking notification consumer
 
 `sports.notification.booking` is a separate durable quorum queue bound to
-`sports.booking` for `booking.confirmed`, `booking.cancelled` and `booking.expired`.
+`sports.booking` for `booking.confirmed`, `booking.cancelled`, `booking.expired`
+and `booking.completed`. Completion uses the same retry, dead-letter and email
+delivery pipeline, with a separate email template inviting the customer to review.
 It does not drain `sports.booking.events`, which remains available for its existing
 logical consumers. New bindings receive future publications; existing messages in
 the legacy event queue are not backfilled automatically.

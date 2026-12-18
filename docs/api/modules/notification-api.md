@@ -168,6 +168,7 @@ A dedicated consumer creates customer inbox entries from version 1 booking event
 | `booking.confirmed` | `BOOKING_CONFIRMED` | Payload `customerId` |
 | `booking.cancelled` | `BOOKING_CANCELLED` | Payload `customerId` |
 | `booking.expired` | `BOOKING_EXPIRED` | Payload `customerId` |
+| `booking.completed` | `BOOKING_COMPLETED` | Payload `customerId` |
 
 Records start unread, contain Vietnamese titles/bodies, and appear after consumer
 commit. Event ID, recipient and type deduplicate deliveries while preserving read
@@ -176,6 +177,18 @@ state. This consumer targets customers; held/payment events do not create entrie
 The same transaction saves an email intent with recipient/content snapshots. A
 rollback saves neither; duplicate delivery creates no additional intent. Emails
 include booking details and local slot times using `app.booking.zone-id`.
+Completion emails use a separate template with the booking code, completion
+recording time and an invitation to review. They apply to both manual and
+automatic completion and require only the v1 completion payload
+(`bookingId`, `bookingCode`, `customerId`, `completedAt`).
+
+The completion notification uses resource type `BOOKING` and the booking UUID.
+Clients can open that booking and show the review action for eligible courts.
+The email button opens `{app.frontend.base-url}{app.frontend.booking-details-path}/{bookingId}`.
+The path prefix defaults to `/bookings` and can be set through
+`APP_FRONTEND_BOOKING_DETAILS_PATH` to match the frontend route. The frontend
+must support opening that route after authentication. Review submission remains
+subject to the review API's authorization and eligibility checks.
 
 The recipient address and rendered content are fixed when the intent is created;
 later profile changes do not rewrite queued emails. Delivery remains at least once:

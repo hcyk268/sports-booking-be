@@ -9,6 +9,8 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
@@ -59,8 +61,9 @@ class NotificationRealtimeIntegrationTest extends BaseIntegrationTest {
         jdbc.update("DELETE FROM users WHERE id = ?", user);
     }
 
-    @Test void createdEventArrivesOnTwoIndependentSubscribersOnlyAfterCommitAndIsDeduplicated() {
-        var event = BookingNotificationFixtures.message(user, "booking.confirmed");
+    @ParameterizedTest @ValueSource(strings = { "booking.confirmed", "booking.completed" })
+    void createdEventArrivesOnTwoIndependentSubscribersOnlyAfterCommitAndIsDeduplicated(String eventType) {
+        var event = BookingNotificationFixtures.message(user, eventType);
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             bookingHandler.handle(event);
             assertThat(first.payloads()).isEmpty();
@@ -82,8 +85,9 @@ class NotificationRealtimeIntegrationTest extends BaseIntegrationTest {
         });
     }
 
-    @Test void rollbackAndPublicationOutsideTransactionNeverPublish() {
-        var event = BookingNotificationFixtures.message(user, "booking.confirmed");
+    @ParameterizedTest @ValueSource(strings = { "booking.confirmed", "booking.completed" })
+    void rollbackAndPublicationOutsideTransactionNeverPublish(String eventType) {
+        var event = BookingNotificationFixtures.message(user, eventType);
         assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
             bookingHandler.handle(event);
             throw new IllegalStateException("Rollback");

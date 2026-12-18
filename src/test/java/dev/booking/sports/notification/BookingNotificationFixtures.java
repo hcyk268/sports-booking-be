@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import dev.booking.sports.booking.domain.event.BookingCancelledEvent;
 import dev.booking.sports.booking.domain.event.BookingConfirmedEvent;
+import dev.booking.sports.booking.domain.event.BookingCompletedEvent;
 import dev.booking.sports.booking.domain.event.BookingExpiredEvent;
 import dev.booking.sports.booking.domain.event.BookingOutboxMessageTypes;
 import dev.booking.sports.notification.consumer.BookingNotificationMessage;
@@ -20,6 +21,8 @@ public final class BookingNotificationFixtures {
         BigDecimal amount = new BigDecimal("300000");
         Instant now = Instant.parse("2026-11-12T00:00:00Z");
         Object event = switch (eventType) {
+            case BookingOutboxMessageTypes.BOOKING_COMPLETED ->
+                    new BookingCompletedEvent(bookingId, "BK-TEST-001", customerId, now);
             case BookingOutboxMessageTypes.BOOKING_CONFIRMED ->
                     new BookingConfirmedEvent(bookingId, "BK-TEST-001", customerId, amount, "VND", now, List.of());
             case BookingOutboxMessageTypes.BOOKING_CANCELLED ->
