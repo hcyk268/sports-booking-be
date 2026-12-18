@@ -163,7 +163,9 @@ Requires an authenticated customer who owns the booking, a provider who owns eve
 { "version": 0, "reason": "Change of plans" }
 ```
 
-The endpoint returns the updated booking with status `CANCELLED`. Every slot becomes `CANCELLED` and is available for a new booking. The change, status history, and `booking.cancelled` outbox event commit together. `HELD`, `PENDING_PAYMENT`, and `CONFIRMED` bookings can be cancelled; `CANCELLED`, `EXPIRED`, and `COMPLETED` bookings return `409 BOOKING_CANCELLATION_NOT_ALLOWED`. A stale version returns `409 OPTIMISTIC_LOCK_CONFLICT`. A missing or inaccessible booking returns `404 BOOKING_NOT_FOUND`.
+Customers, providers and admins can cancel a `HELD`, `PENDING_PAYMENT` or `CONFIRMED` booking only before the earliest slot starts. At or after that instant the endpoint returns `409 BOOKING_ALREADY_STARTED`, even when later slots remain or the booking has not yet been marked complete. The same cutoff applies when preparing and confirming a chatbot cancellation.
+
+Successful cancellation returns the updated booking with status `CANCELLED` and releases all slots. The change, status history and `booking.cancelled` outbox event commit together. Rejected cancellations emit no event. `CANCELLED`, `EXPIRED` and `COMPLETED` bookings return `409 BOOKING_CANCELLATION_NOT_ALLOWED`. A stale version returns `409 OPTIMISTIC_LOCK_CONFLICT`. A missing or inaccessible booking returns `404 BOOKING_NOT_FOUND`.
 
 ## Complete a booking
 
@@ -175,6 +177,15 @@ booking with at least one slot and all slot end times at or before the current
 server time can become `COMPLETED`. The service locks the booking, records completion
 and status history, and returns the updated `BookingResponse` with `completedAt`.
 Repeating completion for an accessible `COMPLETED` booking returns it unchanged.
+
+Every minute, a scheduled task selects confirmed bookings whose last slot
+has ended. It locks up to 100 bookings per transaction, skips locked rows
+and continues while batches are full. Configure the interval with
+`app.booking.completion.interval` or disable with `app.booking.completion.enabled=false`.
+Manual and automatic
+completion write one `booking.completed` outbox record in the same transaction
+as the status change. The v1 payload contains `bookingId`, `bookingCode`,
+`customerId` and `completedAt`. Consumers should deduplicate by event ID.
 
 A missing or inaccessible booking returns `404 BOOKING_NOT_FOUND`; an invalid
 lifecycle/time returns `409 BOOKING_COMPLETION_NOT_ALLOWED`. Completion enables

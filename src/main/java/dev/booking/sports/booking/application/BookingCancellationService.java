@@ -45,12 +45,10 @@ public class BookingCancellationService {
         if (!booking.getVersion().equals(request.version())) {
             throw new ApiException(ConcurrencyErrorCode.OPTIMISTIC_LOCK_CONFLICT);
         }
-        if (booking.getStatus().isTerminal()) {
-            throw new ApiException(BookingErrorCode.BOOKING_CANCELLATION_NOT_ALLOWED);
-        }
-
+        var slots = booking.getSlots();
         Instant now = Instant.now();
         var previousStatus = booking.getStatus();
+        BookingCancellationPolicy.requireCancellable(previousStatus, slots.stream().map(slot -> slot.getStartAt()), now);
         booking.cancel(viewer.userId(), request.reason(), now);
         bookingRepository.flush();
 

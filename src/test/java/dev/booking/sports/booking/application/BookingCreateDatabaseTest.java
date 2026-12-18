@@ -45,6 +45,38 @@ import dev.booking.sports.shared.exception.ErrorCode;
 @SpringBootTest
 @ActiveProfiles("test")
 class BookingCreateDatabaseTest {
+    @Autowired private BookingCompletionService completion;
+
+    @Test
+    void scheduledCompletionSkipsLockedAndFutureBookingsAndEmitsOnce() throws Exception {
+        var held = createService.createBooking(firstCustomerId, "scheduled", request(slot(8, 10), slot(12, 14)));
+        UUID id = held.id();
+        payments.startPayment(firstCustomerId, id, Instant.now());
+        transactions.executeWithoutResult(tx -> {
+            payments.lockForPayment(id).orElseThrow();
+            assertThat(payments.confirmPayment(id, Instant.now())).isTrue();
+        });
+        for (var slot : held.slots()) {
+            assertThat(completion.completeDueBatch(100)).isZero();
+            jdbc.update("""
+                    update booking_slots set start_at=start_at-interval '32 days',
+                    end_at=end_at-interval '32 days' where id=?
+                    """, slot.id());
+        }
+        transactions.executeWithoutResult(tx -> {
+            bookingRepository.findByIdForUpdate(id).orElseThrow();
+            assertThat(CompletableFuture.supplyAsync(() -> completion.completeDueBatch(100))
+                    .orTimeout(5, TimeUnit.SECONDS).join()).isZero();
+        });
+        assertThat(completion.completeDueBatch(100)).isOne();
+        assertThat(completion.completeDueBatch(100)).isZero();
+        assertThat(jdbc.queryForObject("select status from bookings where id=?", String.class, id))
+                .isEqualTo("COMPLETED");
+        completion.complete(id, viewer(ownerId, BookingActorRole.PROVIDER));
+        assertThat(jdbc.queryForObject("""
+                select count(*) from outbox_events where aggregate_id=? and event_type='booking.completed'
+                """, Integer.class, id.toString())).isOne();
+    }
 
     @Autowired
     private BookingCreateService createService;
@@ -336,6 +368,35 @@ class BookingCreateDatabaseTest {
         assertThat(expiryService.expireBatch(25)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select status from booking_slots where booking_id=?", String.class, held.id()))
                 .isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void rejectsCancellationForAllRolesAfterFirstSlotEndsEvenWithAnotherSlotInFuture() {
+        var held = createService.createBooking(firstCustomerId, "started", request(slot(8, 10), slot(12, 14)));
+        payments.startPayment(firstCustomerId, held.id(), Instant.now());
+        transactions.executeWithoutResult(tx -> {
+            payments.lockForPayment(held.id()).orElseThrow();
+            assertThat(payments.confirmPayment(held.id(), Instant.now())).isTrue();
+        });
+        jdbc.update("""
+                update booking_slots set start_at=now()-interval '2 hours', end_at=now()-interval '1 hour'
+                where id=?
+                """, held.slots().getFirst().id());
+        var version = bookingRepository.findById(held.id()).orElseThrow().getVersion();
+        for (var viewer : List.of(viewer(firstCustomerId, BookingActorRole.CUSTOMER),
+                viewer(ownerId, BookingActorRole.PROVIDER), viewer(secondCustomerId, BookingActorRole.ADMIN))) {
+            assertThatThrownBy(() -> cancellationService.cancelBooking(viewer, held.id(),
+                    new CancelBookingRequest(version, "Change")))
+                    .isInstanceOfSatisfying(ApiException.class, error ->
+                            assertThat(error.getErrorCode()).isEqualTo(BookingErrorCode.BOOKING_ALREADY_STARTED));
+        }
+        var booking = bookingRepository.findWithSlotsById(held.id()).orElseThrow();
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(booking.getVersion()).isEqualTo(version);
+        assertThat(booking.getSlots()).allMatch(slot -> slot.getStatus() == BookingSlotStatus.CONFIRMED);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from outbox_events where aggregate_id=? and event_type='booking.cancelled'
+                """, Integer.class, held.id().toString())).isZero();
     }
 
     @Test

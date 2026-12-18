@@ -22,6 +22,16 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
+    @Query(value = """
+            select b.* from bookings b
+            where b.status = 'CONFIRMED'
+              and (select max(s.end_at) from booking_slots s where s.booking_id = b.id)
+                  <= now()
+            order by b.id
+            limit :batchSize for update of b skip locked
+            """, nativeQuery = true)
+    List<Booking> lockDueForCompletion(@Param("batchSize") int batchSize);
+
     @EntityGraph(attributePaths = "slots")
     Optional<Booking> findByCustomerIdAndIdempotencyKey(
             UUID customerId,

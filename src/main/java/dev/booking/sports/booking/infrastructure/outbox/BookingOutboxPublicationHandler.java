@@ -6,6 +6,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import dev.booking.sports.booking.domain.event.BookingCancelledEvent;
 import dev.booking.sports.booking.domain.event.BookingConfirmedEvent;
+import dev.booking.sports.booking.domain.event.BookingCompletedEvent;
 import dev.booking.sports.booking.domain.event.BookingExpiredEvent;
 import dev.booking.sports.booking.domain.event.BookingHeldEvent;
 import dev.booking.sports.booking.domain.event.BookingOutboxMessageTypes;
@@ -29,6 +30,7 @@ public class BookingOutboxPublicationHandler
     public boolean supports(String eventType) {
         return BookingOutboxMessageTypes.BOOKING_HELD.equals(eventType)
                 || BookingOutboxMessageTypes.BOOKING_CONFIRMED.equals(eventType)
+                || BookingOutboxMessageTypes.BOOKING_COMPLETED.equals(eventType)
                 || BookingOutboxMessageTypes.BOOKING_CANCELLED.equals(eventType)
                 || BookingOutboxMessageTypes.BOOKING_EXPIRED.equals(eventType);
     }
@@ -46,6 +48,8 @@ public class BookingOutboxPublicationHandler
                     objectMapper.readValue(
                             message.getPayload(),
                             BookingConfirmedEvent.class);
+            case BookingOutboxMessageTypes.BOOKING_COMPLETED ->
+                    objectMapper.readValue(message.getPayload(), BookingCompletedEvent.class);
             case BookingOutboxMessageTypes.BOOKING_CANCELLED ->
                     objectMapper.readValue(
                             message.getPayload(),

@@ -202,6 +202,20 @@ class AiActionDecisionIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void cancellationProposalBecomesStaleWhenPlayStarts() {
+        var booking = hold();
+        var action = preparation.prepareBookingCancellation(customer, booking, "Change").actionId();
+        jdbc.update("update booking_slots set start_at=now()-interval '1 minute' where booking_id=?", booking);
+        var result = confirm(action);
+        assertThat(result.action().status()).isEqualTo(AiAction.Status.STALE);
+        assertThat(result.errorCode()).isEqualTo("BOOKING_ALREADY_STARTED");
+        assertThat(bookingStatus(booking)).isEqualTo("HELD");
+        assertThatThrownBy(() -> preparation.prepareBookingCancellation(customer, booking, "Change"))
+                .isInstanceOfSatisfying(ApiException.class, e ->
+                        assertThat(e.getErrorCode().code()).isEqualTo("BOOKING_ALREADY_STARTED"));
+    }
+
+    @Test
     void doesNotCancelABookingThatChangedAfterPreparation() {
         var booking = hold();
         var action = preparation.prepareBookingCancellation(customer, booking, "Đổi lịch").actionId();

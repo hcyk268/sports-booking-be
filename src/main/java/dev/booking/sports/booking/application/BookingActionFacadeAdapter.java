@@ -20,6 +20,7 @@ import org.springframework.util.Assert;
 
 import dev.booking.sports.booking.api.dto.response.BookingResponse;
 import dev.booking.sports.booking.api.error.BookingErrorCode;
+import dev.booking.sports.booking.domain.enums.BookingStatus;
 import dev.booking.sports.booking.config.BookingProperties;
 import dev.booking.sports.booking.publicapi.BookingActionFacade;
 import dev.booking.sports.shared.exception.ApiException;
@@ -132,9 +133,8 @@ public class BookingActionFacadeAdapter implements BookingActionFacade {
     @Override
     public OwnedBooking quoteCancellation(UUID customerId, UUID bookingId) {
         var booking = getOwnedBooking(customerId, bookingId);
-        if (!Set.of("HELD", "PENDING_PAYMENT", "CONFIRMED").contains(booking.status())) {
-            throw new ApiException(BookingErrorCode.BOOKING_CANCELLATION_NOT_ALLOWED);
-        }
+        BookingCancellationPolicy.requireCancellable(BookingStatus.valueOf(booking.status()),
+                booking.slots().stream().map(OwnedSlot::startAt), Instant.now());
         return booking;
     }
 

@@ -48,6 +48,8 @@ spring:
 
 app:
   booking:
+    completion:
+      enabled: false
     hold:
       expiry-enabled: false
 

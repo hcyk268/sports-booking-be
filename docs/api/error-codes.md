@@ -80,6 +80,7 @@ in their respective references.
 | 404 | `USER_NOT_FOUND` | User not found |
 | 405 | `METHOD_NOT_ALLOWED` | HTTP method is not supported for this endpoint |
 | 409 | `ACCOUNT_ALREADY_VERIFIED` | Account has already been verified |
+| 409 | `BOOKING_ALREADY_STARTED` | The first slot has started and the booking can no longer be cancelled |
 | 409 | `BOOKING_CANCELLATION_NOT_ALLOWED` | Booking is already cancelled, expired, or completed |
 | 409 | `BOOKING_COMPLETION_NOT_ALLOWED` | Only confirmed bookings whose slots have ended can be completed |
 | 409 | `BOOKING_NOT_REVIEWABLE` | A completed booking at this court is required |
