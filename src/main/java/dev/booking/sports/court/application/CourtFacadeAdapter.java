@@ -21,6 +21,7 @@ import dev.booking.sports.court.domain.enums.CourtStatus;
 import dev.booking.sports.court.domain.repository.CourtRepository;
 import dev.booking.sports.court.publicapi.CourtDailySchedule;
 import dev.booking.sports.court.publicapi.CourtFacade;
+import dev.booking.sports.court.publicapi.CourtOwner;
 import dev.booking.sports.court.publicapi.CourtSlotQuote;
 import dev.booking.sports.court.publicapi.CourtSlotSelection;
 import dev.booking.sports.shared.exception.ApiException;
@@ -33,6 +34,15 @@ class CourtFacadeAdapter implements CourtFacade {
 
     private final CourtRepository courtRepository;
     private final CourtScheduleService courtScheduleService;
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CourtOwner> findOwners(Collection<UUID> courtIds) {
+        if (courtIds.isEmpty()) return List.of();
+        return courtRepository.findAllById(Set.copyOf(courtIds)).stream()
+                .map(court -> new CourtOwner(court.getId(), court.getOwnerId(), court.getName()))
+                .toList();
+    }
 
     @Override
     public boolean isPublished(UUID courtId) {

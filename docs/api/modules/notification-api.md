@@ -161,7 +161,7 @@ UPDATE statement; notifications arriving afterward remain unread.
 
 ## Event-created notifications
 
-A dedicated consumer creates customer inbox entries from version 1 booking events:
+A dedicated consumer creates inbox entries from version 1 booking events.
 
 | Event | Notification type | Recipient |
 | --- | --- | --- |
@@ -169,10 +169,26 @@ A dedicated consumer creates customer inbox entries from version 1 booking event
 | `booking.cancelled` | `BOOKING_CANCELLED` | Payload `customerId` |
 | `booking.expired` | `BOOKING_EXPIRED` | Payload `customerId` |
 | `booking.completed` | `BOOKING_COMPLETED` | Payload `customerId` |
+| `booking.confirmed` | `PROVIDER_BOOKING_CONFIRMED` | Each distinct owner of the courts in the payload slots |
+| `booking.cancelled` | `PROVIDER_BOOKING_CANCELLED` | Each distinct owner of the courts in the payload slots |
 
 Records start unread, contain Vietnamese titles/bodies, and appear after consumer
 commit. Event ID, recipient and type deduplicate deliveries while preserving read
-state. This consumer targets customers; held/payment events do not create entries.
+state. Held/payment events do not create entries.
+
+Owner recipients come from `CourtFacade.findOwners` at processing time, including
+inactive courts. Each owner gets one inbox entry and one email intent per event,
+even when multiple courts or slots belong to that owner. Provider messages contain
+only that owner's court names, with the email listing their slot times and subtotal.
+Cancellation emails also include the cancellation reason. All entries link to the
+booking UUID through resource type `BOOKING`. The provider email directs the owner
+to their court schedules. Existing booking access rules still apply to the booking API.
+If the customer also owns a court in the booking, the customer and provider messages
+remain separate through their notification types.
+
+The customer and all provider inbox entries and email intents commit together.
+Missing court ownership or an unavailable email recipient fails the transaction
+and follows the existing retry/DLQ flow. Redelivery preserves existing read state.
 
 The same transaction saves an email intent with recipient/content snapshots. A
 rollback saves neither; duplicate delivery creates no additional intent. Emails

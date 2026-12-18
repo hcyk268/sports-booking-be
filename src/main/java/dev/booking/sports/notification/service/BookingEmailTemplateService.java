@@ -56,4 +56,18 @@ public class BookingEmailTemplateService {
                 "cancellationReason", details.cancellationReason() == null ? "" : details.cancellationReason()));
         return new RenderedEmail(title + " – " + details.bookingCode(), engine.process("email/booking", context));
     }
+
+    public RenderedEmail renderProvider(String fullName, String title, String body,
+            BookingEmailDetails details, Map<UUID, String> courtNames) {
+        var formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(zoneId);
+        var context = new Context();
+        context.setVariables(Map.of(
+                "fullName", fullName, "title", title, "body", body, "bookingCode", details.bookingCode(),
+                "amount", NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")).format(details.totalAmount()),
+                "currency", details.currency(), "zoneId", zoneId.getId(),
+                "slots", details.slots().stream().map(slot -> courtNames.get(slot.courtId()) + " — "
+                        + formatter.format(slot.startAt()) + " – " + formatter.format(slot.endAt())).toList(),
+                "cancellationReason", details.cancellationReason() == null ? "" : details.cancellationReason()));
+        return new RenderedEmail(title + " – " + details.bookingCode(), engine.process("email/booking-provider", context));
+    }
 }

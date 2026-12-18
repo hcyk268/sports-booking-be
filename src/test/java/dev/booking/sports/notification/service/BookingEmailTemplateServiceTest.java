@@ -53,4 +53,16 @@ class BookingEmailTemplateServiceTest {
                 "Xem booking và đánh giá sân", "&lt;b&gt;Customer&lt;/b&gt;", "&lt;script&gt;")
                 .doesNotContain("<script>", "<b>Customer</b>", "Giá trị đơn", "Khung giờ", "Lý do hủy");
     }
+
+    @Test void rendersProviderCourtNamesScopedAmountAndEscapedCancellationReason() {
+        UUID court = UUID.randomUUID();
+        var slot = new BookingSlotSnapshot(UUID.randomUUID(), court, Instant.parse("2026-11-13T03:00:00Z"),
+                Instant.parse("2026-11-13T04:00:00Z"), new BigDecimal("100000"));
+        var details = new BookingEmailDetails("BK-OWNER", slot.priceAmount(), "VND", List.of(slot), "<script>reason</script>");
+        var email = templates().renderProvider("<b>Owner</b>", "Booking đã bị hủy", "Đơn đã hủy", details,
+                java.util.Map.of(court, "<b>Court</b>"));
+        assertThat(email.htmlBody()).contains("BK-OWNER", "100.000 VND", "13/11/2026 10:00",
+                "13/11/2026 11:00", "&lt;b&gt;Court&lt;/b&gt;", "&lt;b&gt;Owner&lt;/b&gt;", "&lt;script&gt;reason")
+                .doesNotContain("<script>", "<b>Court</b>", "<b>Owner</b>");
+    }
 }
