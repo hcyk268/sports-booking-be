@@ -19,7 +19,7 @@ class RecommendationServiceTest {
         var preferences = mock(RecommendationPreferences.class);
         var ranker = mock(RecommendationRanker.class);
         var results = mock(RecommendationResults.class);
-        var popular = List.of(new RecommendationRanker.Candidate(UUID.randomUUID(), false));
+        var popular = List.of(new RecommendationRanker.Candidate(UUID.randomUUID(), false, null, 0));
         when(preferences.settings()).thenReturn(settings);
         when(ranker.personalized(customer, context, settings)).thenThrow(new QueryTimeoutException("test"));
         when(ranker.fallback(context, false)).thenReturn(popular);
