@@ -47,7 +47,8 @@ public class RecommendationResults {
     @Value("${app.booking.zone-id:Asia/Ho_Chi_Minh}")
     private ZoneId zone;
 
-    public record Item(CourtResponse court, Match match, boolean personalized) {}
+    public record Item(CourtResponse court, Match match, boolean personalized,
+            Double averageStars, long reviewCount) {}
 
     private record Occupied(UUID courtId, OffsetDateTime start, OffsetDateTime end) {
         boolean overlaps(LocalDate date, Slot slot, ZoneId zone) {
@@ -71,7 +72,7 @@ public class RecommendationResults {
             RecommendationContext context, Instant now, int remaining) {
         var ids = ordered.stream().map(RecommendationRanker.Candidate::id).toList();
         var availableCourts = courts.findAll(
-                CourtSpecifications.publicCourts(null, context.city(), context.sportId(), context.sportCode())
+                CourtSpecifications.publicCourts(context.keyword(), context.city(), context.sportId(), context.sportCode())
                         .and((root, query, cb) -> root.get("id").in(ids)),
                 PageRequest.of(0, ids.size())).stream()
                 .collect(Collectors.toMap(court -> court.getId(), Function.identity()));
@@ -83,7 +84,7 @@ public class RecommendationResults {
                     .limit(remaining)
                     .map(candidate -> new Item(CourtResponse.from(
                             availableCourts.get(candidate.id()), details.get(candidate.id())),
-                            null, candidate.personalized()))
+                            null, candidate.personalized(), candidate.averageStars(), candidate.reviewCount()))
                     .toList();
         }
 
@@ -110,7 +111,7 @@ public class RecommendationResults {
                                     null, context.maxPrice())
                             .map(slot -> new Item(CourtResponse.from(availableCourts.get(id)),
                                     new Match(date, slot.startTime(), slot.endTime(), slot.totalPrice(), "VND"),
-                                    candidate.personalized()))
+                                    candidate.personalized(), candidate.averageStars(), candidate.reviewCount()))
                             .stream();
                 })
                 .limit(remaining).toList();

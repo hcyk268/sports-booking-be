@@ -82,6 +82,42 @@ class RecommendationIntegrationTest extends BaseIntegrationTest {
                         org.hamcrest.Matchers.hasItem("Quận nháp " + marker))));
         var context = new RecommendationContext("TP.HCM", BADMINTON, null, null, null, null);
         assertThat(service.recommend(null, context)).anyMatch(item -> item.court().id().equals(courtId));
+        mvc.perform(get("/api/v1/recommendations/courts").param("keyword", "san   do " + marker)
+                        .param("city", "HCM").param("sportCode", "BADMINTON"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].court.id").value(courtId.toString()))
+                .andExpect(jsonPath("$.data[0].reviewCount").value(0));
+        mvc.perform(get("/api/v1/recommendations/courts").param("keyword", "%"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    @Test
+    void ratingOrderConsidersSampleSizeAndIgnoresHiddenReviews() {
+        var customer = createUser();
+        var city = "Rating " + UUID.randomUUID();
+        var single = court(customer, city, FOOTBALL, "A", "ACTIVE");
+        var established = court(customer, city, FOOTBALL, "B", "ACTIVE");
+        var date = LocalDate.now(ZONE).minusDays(30);
+        for (int i = 0; i < 8; i++) {
+            var courtId = i == 0 ? single : established;
+            var booking = book(customer, courtId, date.plusDays(i), LocalTime.of(9, 0), LocalTime.of(10, 0));
+            jdbc.sql("""
+                    insert into court_reviews(id, booking_id, court_id, author_id, stars, comment, hidden)
+                    values (:id, :booking, :court, :author, :stars, 'Review', :hidden)
+                    """).param("id", UUID.randomUUID()).param("booking", booking).param("court", courtId)
+                    .param("author", customer).param("stars", i == 0 ? 5 : 4).param("hidden", i == 7).update();
+        }
+        var original = preferences.settings();
+        try {
+            preferences.update(new RecommendationSettings(false, false,
+                    RecommendationSettings.Strategy.RATING, RecommendationSettings.ModelVersion.V1));
+            var top = service.recommend(null, new RecommendationContext(city, null, null, null, null, null)).getFirst();
+            assertThat(top.court().id()).isEqualTo(established);
+            assertThat(top.averageStars()).isEqualTo(4.0);
+            assertThat(top.reviewCount()).isEqualTo(6);
+        } finally {
+            preferences.update(original);
+        }
     }
 
     @Test
@@ -155,7 +191,7 @@ class RecommendationIntegrationTest extends BaseIntegrationTest {
                 """).param("id", UUID.randomUUID()).param("court", court).param("day", day).update();
     }
 
-    private void book(UUID customer, UUID court, LocalDate date, LocalTime start, LocalTime end) {
+    private UUID book(UUID customer, UUID court, LocalDate date, LocalTime start, LocalTime end) {
         var id = UUID.randomUUID();
         jdbc.sql("""
                 insert into bookings(id, booking_code, customer_id, total_amount, status, idempotency_key,
@@ -169,5 +205,6 @@ class RecommendationIntegrationTest extends BaseIntegrationTest {
                 """).param("id", UUID.randomUUID()).param("booking", id).param("court", court)
                 .param("starts", date.atTime(start).atZone(ZONE).toOffsetDateTime())
                 .param("ends", date.atTime(end).atZone(ZONE).toOffsetDateTime()).update();
+        return id;
     }
 }
