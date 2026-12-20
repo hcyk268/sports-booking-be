@@ -28,6 +28,7 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class CourtSearchService {
+    private final CourtResponseMapper responses;
 
     private static final int BATCH_SIZE = 50;
     private final CourtRepository courtRepository;
@@ -48,8 +49,8 @@ public class CourtSearchService {
         if (date == null) {
             var result = courtRepository.findAll(
                     specification, PageRequest.of(page, size, order));
-            var items = result.getContent().stream()
-                    .map(court -> new CourtSearchResultResponse(CourtResponse.from(court), null))
+            var items = responses.courts(result.getContent(), false, java.util.Map.of()).stream()
+                    .map(court -> new CourtSearchResultResponse(court, null))
                     .toList();
             return PageResponse.of(items, page, size, result.getTotalElements());
         }
@@ -95,7 +96,7 @@ public class CourtSearchService {
                 if (index >= skip && items.size() < size) {
                     var selected = match.get();
                     items.add(new CourtSearchResultResponse(
-                            CourtResponse.from(court),
+                            responses.from(court),
                             new CourtSearchResultResponse.Match(
                                     date, selected.startTime(), selected.endTime(),
                                     selected.totalPrice(), "VND")));

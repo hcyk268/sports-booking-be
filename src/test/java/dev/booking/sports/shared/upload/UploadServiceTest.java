@@ -208,4 +208,73 @@ class UploadServiceTest {
         cleanup.clean(id);
         verifyNoInteractions(storage);
     }
+
+    @Test void privateWorkspaceIsUsedForVerificationAndOnlyPublishedOnClaim() {
+        var workspace = mock(ObjectStorage.class);
+        asset.setWorkspaceBucket("private-bucket");
+        when(storage.workspace("private-bucket")).thenReturn(workspace);
+        when(workspace.head(asset.getStagingKey())).thenReturn(new ObjectStorage.Metadata(
+                png.length, "image/png", "etag", Map.of("upload-id", id.toString())));
+        when(workspace.readForValidation(asset.getStagingKey(), "etag", png.length)).thenReturn(png);
+        service.complete(owner, id);
+        assertThat(asset.getStatus()).isEqualTo(READY);
+        verify(workspace).promote(asset.getStagingKey(), asset.getStorageKey(), "etag");
+        verify(storage, never()).publish(any(), any());
+        service.claim(owner, id, "COURT_IMAGE", resource);
+        verify(storage).publish("private-bucket", asset.getStorageKey());
+        assertThat(asset.getStatus()).isEqualTo(ATTACHED);
+    }
+
+    @Test void failedPublicationDoesNotAttachTheUpload() {
+        asset.setStatus(READY);
+        asset.setWorkspaceBucket("private-bucket");
+        doThrow(new ApiException(UploadErrorCode.UPLOAD_UNAVAILABLE)).when(storage)
+                .publish("private-bucket", asset.getStorageKey());
+        error(() -> service.claim(owner, id, "COURT_IMAGE", resource), UploadErrorCode.UPLOAD_UNAVAILABLE);
+        assertThat(asset.getStatus()).isEqualTo(READY);
+    }
+
+    @Test void dtoUrlIsStableAndOnlyAvailableForAttachedAssets() {
+        when(repository.findById(id)).thenReturn(Optional.of(asset));
+        assertThat(service.publicUrl(id)).isNull();
+        asset.setStatus(ATTACHED);
+        when(storage.publicUrl(asset.getStorageKey())).thenReturn(URI.create("https://cdn.sanviet.site/assets/test.png"));
+        assertThat(service.publicUrl(id)).isEqualTo("https://cdn.sanviet.site/assets/test.png");
+        verify(storage, never()).presignGet(anyString(), any());
+    }
+
+    @Test void recordedBucketControlsReadClaimAndCleanupAfterDefaultChanges() {
+        var recorded = mock(ObjectStorage.class);
+        asset.setStorageBucket("original-public");
+        asset.setWorkspaceBucket("original-private");
+        when(storage.inBucket("original-public")).thenReturn(recorded);
+        asset.setStatus(READY);
+        service.claim(owner, id, "COURT_IMAGE", resource);
+        verify(recorded).publish("original-private", asset.getStorageKey());
+        when(repository.findById(id)).thenReturn(Optional.of(asset));
+        service.readUrl(id);
+        verify(recorded).presignGet(asset.getStorageKey(), Duration.ofSeconds(60));
+        var workspace = mock(ObjectStorage.class);
+        when(recorded.workspace("original-private")).thenReturn(workspace);
+        asset.setStatus(DELETE_PENDING);
+        new UploadCleanup(repository, storages).clean(id);
+        verify(workspace).delete(asset.getStagingKey());
+        verify(workspace).delete(asset.getStorageKey());
+        verify(recorded).delete(asset.getStorageKey());
+        verify(storage, never()).delete(anyString());
+    }
+
+    @Test void batchUrlsOmitUnattachedPrivateAndMissingAssets() {
+        asset.setStatus(ATTACHED);
+        var pending = new UploadAsset(); pending.setId(UUID.randomUUID()); pending.setStatus(PENDING);
+        var privateAsset = new UploadAsset(); privateAsset.setId(UUID.randomUUID());
+        privateAsset.setStatus(ATTACHED); privateAsset.setStorageProvider(StorageProvider.R2);
+        privateAsset.setStorageKey("assets/private.png");
+        var ids = Set.of(id, pending.getId(), privateAsset.getId(), UUID.randomUUID());
+        when(repository.findAllById(ids)).thenReturn(List.of(asset, pending, privateAsset));
+        when(storage.publicUrl(asset.getStorageKey())).thenReturn(URI.create("https://cdn.sanviet.site/assets/test.png"));
+        assertThat(service.publicUrls(ids)).containsExactlyEntriesOf(Map.of(id, "https://cdn.sanviet.site/assets/test.png"));
+        verify(repository).findAllById(ids);
+        verify(repository, never()).findById(any());
+    }
 }

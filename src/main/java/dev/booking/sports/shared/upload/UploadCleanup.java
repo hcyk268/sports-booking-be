@@ -21,8 +21,11 @@ public class UploadCleanup {
                 && !asset.getExpiresAt().isAfter(Instant.now());
         if (asset.getStatus() != DELETE_PENDING && !expired) return;
         ObjectStorage storage = storages.forProvider(asset.getStorageProvider());
-        storage.delete(asset.getStagingKey());
-        storage.delete(asset.getStorageKey());
+        if (asset.getStorageBucket() != null) storage = storage.inBucket(asset.getStorageBucket());
+        ObjectStorage workspace = asset.getWorkspaceBucket() == null ? storage : storage.workspace(asset.getWorkspaceBucket());
+        workspace.delete(asset.getStagingKey());
+        workspace.delete(asset.getStorageKey());
+        if (asset.getWorkspaceBucket() != null) storage.delete(asset.getStorageKey());
         asset.setStatus(DELETED);
     }
 }

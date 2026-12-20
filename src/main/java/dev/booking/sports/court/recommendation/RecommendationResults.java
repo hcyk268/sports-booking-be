@@ -32,6 +32,7 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class RecommendationResults {
+    private final dev.booking.sports.court.application.CourtResponseMapper responses;
 
     private static final int RESULT_SIZE = 3;
     private static final int BATCH_SIZE = 40;
@@ -81,7 +82,7 @@ public class RecommendationResults {
             var details = cardDetails.load(List.copyOf(availableCourts.keySet()));
             return ordered.stream().filter(candidate -> availableCourts.containsKey(candidate.id()))
                     .limit(remaining)
-                    .map(candidate -> new Item(CourtResponse.from(
+                    .map(candidate -> new Item(responses.from(
                             availableCourts.get(candidate.id()), details.get(candidate.id())),
                             null, candidate.personalized()))
                     .toList();
@@ -108,7 +109,7 @@ public class RecommendationResults {
                             .toList();
                     return calculator.findMatch(slots, context.startTime(), context.endTime(),
                                     null, context.maxPrice())
-                            .map(slot -> new Item(CourtResponse.from(availableCourts.get(id)),
+                            .map(slot -> new Item(responses.from(availableCourts.get(id)),
                                     new Match(date, slot.startTime(), slot.endTime(), slot.totalPrice(), "VND"),
                                     candidate.personalized()))
                             .stream();

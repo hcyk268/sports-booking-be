@@ -173,3 +173,4 @@ app:
       access-key: ${R2_ACCESS_KEY_ID:}
       secret-key: ${R2_SECRET_ACCESS_KEY:}
       public-url: ${R2_PUBLIC_URL:}
+      private-bucket-name: ${R2_PRIVATE_BUCKET_NAME:}

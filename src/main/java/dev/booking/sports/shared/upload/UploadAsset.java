@@ -26,4 +26,7 @@ public class UploadAsset extends BaseEntity {
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) private Status status;
     @Column(nullable = false) private Instant expiresAt;
     @Column(length = 100) private String etag;
+    @Column(length = 63) private String storageBucket;
+    // NULL preserves the original single-bucket routing for existing uploads.
+    @Column(length = 63) private String workspaceBucket;
 }

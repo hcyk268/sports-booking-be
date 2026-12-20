@@ -47,6 +47,8 @@ public class UploadService {
         ObjectStorage storage = storages.forUploads();
         UploadAsset asset = new UploadAsset();
         asset.setStorageProvider(storage.provider());
+        asset.setStorageBucket(storage.bucketName());
+        asset.setWorkspaceBucket(storage.workspaceBucket());
         asset.setOwnerId(ownerId);
         asset.setPurpose(policy.purpose());
         asset.setResourceId(request.resourceId());
@@ -59,7 +61,7 @@ public class UploadService {
         asset.setStatus(PENDING);
         asset.setExpiresAt(now.plus(Duration.ofMinutes(15)));
         repository.saveAndFlush(asset);
-        var grant = storage.presignPut(asset.getStagingKey(), asset.getContentType(), asset.getId().toString(), Duration.ofMinutes(5));
+        var grant = (asset.getWorkspaceBucket() == null ? storage : storage.workspace(asset.getWorkspaceBucket())).presignPut(asset.getStagingKey(), asset.getContentType(), asset.getId().toString(), Duration.ofMinutes(5));
         return new Ticket(asset.getId(), grant.url(), "PUT", grant.headers(), now.plus(Duration.ofMinutes(5)));
     }
 
@@ -71,7 +73,8 @@ public class UploadService {
         requireUnexpired(asset);
         if (asset.getStatus() == READY) return VerifiedUpload.from(asset);
         if (asset.getStatus() != PENDING) throw new ApiException(UploadErrorCode.UPLOAD_NOT_READY);
-        ObjectStorage storage = storages.forProvider(asset.getStorageProvider());
+        ObjectStorage storage = storageFor(asset);
+        if (asset.getWorkspaceBucket() != null) storage = storage.workspace(asset.getWorkspaceBucket());
         var metadata = storage.head(asset.getStagingKey());
         if (metadata.sizeBytes() != asset.getSizeBytes()
                 || !asset.getContentType().equals(metadata.contentType())
@@ -96,6 +99,7 @@ public class UploadService {
             throw new ApiException(UploadErrorCode.UPLOAD_NOT_FOUND);
         requireUnexpired(asset);
         if (asset.getStatus() != READY) throw new ApiException(UploadErrorCode.UPLOAD_NOT_READY);
+        storageFor(asset).publish(asset.getWorkspaceBucket(), asset.getStorageKey());
         asset.setStatus(ATTACHED);
         return new ClaimedUpload(asset.getId(), asset.getStorageKey(), asset.getContentType(), asset.getSizeBytes());
     }
@@ -105,7 +109,34 @@ public class UploadService {
     public URI readUrl(UUID uploadId) {
         UploadAsset asset = repository.findById(uploadId).orElseThrow(() -> new ApiException(UploadErrorCode.UPLOAD_NOT_FOUND));
         if (asset.getStatus() != ATTACHED) throw new ApiException(UploadErrorCode.UPLOAD_NOT_FOUND);
-        return storages.forProvider(asset.getStorageProvider()).presignGet(asset.getStorageKey(), Duration.ofSeconds(60));
+        return storageFor(asset).presignGet(asset.getStorageKey(), Duration.ofSeconds(60));
+    }
+
+    /** Returns only a stable public URL; private providers keep their existing API URL. */
+    @Transactional(readOnly = true)
+    public String publicUrl(UUID uploadId) {
+        UploadAsset asset = repository.findById(uploadId).orElse(null);
+        if (asset == null || asset.getStatus() != ATTACHED) return null;
+        URI url = storageFor(asset).publicUrl(asset.getStorageKey());
+        return url == null ? null : url.toString();
+    }
+
+    /** Resolve a gallery/page in one query; never cache URLs across requests. */
+    @Transactional(readOnly = true)
+    public Map<UUID, String> publicUrls(java.util.Collection<UUID> uploadIds) {
+        if (uploadIds.isEmpty()) return Map.of();
+        Map<UUID, String> urls = new java.util.HashMap<>();
+        for (UploadAsset asset : repository.findAllById(new java.util.HashSet<>(uploadIds))) {
+            if (asset.getStatus() != ATTACHED) continue;
+            URI url = storageFor(asset).publicUrl(asset.getStorageKey());
+            if (url != null) urls.put(asset.getId(), url.toString());
+        }
+        return Map.copyOf(urls);
+    }
+
+    private ObjectStorage storageFor(UploadAsset asset) {
+        ObjectStorage storage = storages.forProvider(asset.getStorageProvider());
+        return asset.getStorageBucket() == null ? storage : storage.inBucket(asset.getStorageBucket());
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

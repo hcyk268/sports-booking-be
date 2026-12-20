@@ -25,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class SportService {
+    private final CourtResponseMapper responses;
 
     private static final Sort BY_CODE = Sort.by("code");
     private final SportRepository sports;
@@ -33,23 +34,22 @@ public class SportService {
 
     @Transactional(readOnly = true)
     public List<SportResponse> getSports() {
-        return sports.findByStatus(SportStatus.ACTIVE, BY_CODE).stream()
-                .map(sport -> SportResponse.from(sport, false)).toList();
+        return responses.sports(sports.findByStatus(SportStatus.ACTIVE, BY_CODE), false);
     }
 
     @Transactional(readOnly = true)
     public SportResponse getSport(UUID id, boolean admin) {
-        return SportResponse.from(find(id, admin), admin);
+        return responses.sport(find(id, admin), admin);
     }
 
     @Transactional(readOnly = true)
     public List<SportResponse> listManaged(String keyword, SportStatus status) {
         var query = keyword == null ? "" : keyword.strip().toLowerCase(Locale.ROOT);
         var items = status == null ? sports.findAll(BY_CODE) : sports.findByStatus(status, BY_CODE);
-        return items.stream()
+        return responses.sports(items.stream()
                 .filter(sport -> sport.getCode().toLowerCase(Locale.ROOT).contains(query)
                         || sport.getName().toLowerCase(Locale.ROOT).contains(query))
-                .map(sport -> SportResponse.from(sport, true)).toList();
+                .toList(), true);
     }
 
     @Transactional
@@ -112,7 +112,7 @@ public class SportService {
 
     private SportResponse save(Sport sport) {
         try {
-            return SportResponse.from(sports.saveAndFlush(sport), true);
+            return responses.sport(sports.saveAndFlush(sport), true);
         } catch (DataIntegrityViolationException error) {
             if (error.getCause() instanceof org.hibernate.exception.ConstraintViolationException violation
                     && "uq_sports_code".equalsIgnoreCase(violation.getConstraintName())) {

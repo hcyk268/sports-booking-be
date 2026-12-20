@@ -25,6 +25,10 @@ class R2ObjectStorageTest {
             var ticket = adapter.presignPut("staging/test-id", "image/png", "upload-id", Duration.ofMinutes(5));
             assertThat(ticket.url().getHost()).isEqualTo("test.r2.cloudflarestorage.com");
             assertThat(ticket.url().getPath()).isEqualTo("/test-bucket/staging/test-id");
+            assertThat(adapter.inBucket("original-bucket").presignGet("assets/test.png", Duration.ofSeconds(60)).getPath())
+                    .isEqualTo("/original-bucket/assets/test.png");
+            assertThat(adapter.workspace("original-private").presignPut("staging/test", "image/png", "id", Duration.ofMinutes(5))
+                    .url().getPath()).isEqualTo("/original-private/staging/test");
             assertThat(ticket.headers()).containsEntry("content-type", "image/png");
             assertThat(ticket.url().toString()).contains("X-Amz-SignedHeaders=");
             assertThat(ticket.headers().keySet()).noneMatch(key -> key.equalsIgnoreCase("Authorization"));
@@ -44,5 +48,28 @@ class R2ObjectStorageTest {
                 .isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.getErrorCode()).isEqualTo(UploadErrorCode.UPLOAD_CHANGED));
         assertThat(request.get().copySourceIfMatch()).isEqualTo("\"etag\"");
         assertThat(request.get().key()).isEqualTo("assets/id.png");
+    }
+
+    @Test void publicationCopiesConditionallyFromPrivateBucketWithPublicCacheMetadata() {
+        var client = mock(S3Client.class);
+        var storage = new R2ObjectStorage(client, mock(S3Presigner.class), "public-bucket", "private-bucket", "https://cdn.sanviet.site/");
+        when(client.headObject(any(HeadObjectRequest.class))).thenReturn(HeadObjectResponse.builder()
+                .contentLength(123L).contentType("image/png").eTag("verified-etag").metadata(java.util.Map.of()).build());
+        storage.publish("private-bucket", "assets/test.png");
+        var request = org.mockito.ArgumentCaptor.forClass(CopyObjectRequest.class);
+        verify(client).copyObject(request.capture());
+        assertThat(request.getValue().copySource()).isEqualTo("private-bucket/assets/test.png");
+        assertThat(request.getValue().copySourceIfMatch()).isEqualTo("verified-etag");
+        assertThat(request.getValue().bucket()).isEqualTo("public-bucket");
+        assertThat(request.getValue().cacheControl()).startsWith("public,");
+        assertThat(storage.publicUrl("assets/test.png").toString()).isEqualTo("https://cdn.sanviet.site/assets/test.png");
+        assertThatThrownBy(() -> storage.publicUrl("staging/test")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(storage.workspace("historical-bucket").bucketName()).isEqualTo("historical-bucket");
+        assertThat(storage.inBucket("historical-bucket").publicUrl("assets/test.png")).isNull();
+    }
+
+    @Test void cdnRequiresASeparatePrivateBucket() {
+        assertThatThrownBy(() -> new R2ObjectStorage(mock(S3Client.class), mock(S3Presigner.class),
+                "bucket", "bucket", "https://cdn.sanviet.site")).isInstanceOf(IllegalStateException.class);
     }
 }

@@ -55,10 +55,28 @@ Base path: `/api/v1/uploads`.
   - Both providers may be enabled together. Each upload persists `storageProvider`; completing, reading, and deleting always use that original provider, even after changing the default. Migration V26 assigns existing uploads to R2.
   - Keep the original provider and bucket configuration enabled while those assets remain in use. Changing the default does not copy files between buckets. Disabling an asset's provider returns `503 UPLOAD_UNAVAILABLE` for its storage operations.
   - Private Cloudflare R2 bucket with S3-compatible API credentials, or private Amazon S3 bucket with its region and AWS credentials/IAM role.
+  - Optional [R2 CDN delivery](../../guides/r2-cdn.md): keep `R2_BUCKET_NAME` as the public assets bucket, set a distinct `R2_PRIVATE_BUCKET_NAME` for staging/READY files, and set `R2_PUBLIC_URL` to the HTTPS CDN base. New R2 uploads stay private until claim publishes the verified asset. Court/gallery/cover/sport DTOs then return stable CDN URLs; legacy/S3 URLs and existing content endpoints remain compatible. V38 preserves old single-bucket routing with a nullable `workspace_bucket` column.
   - Bucket CORS must allow `PUT`, `GET`, `HEAD`, headers `content-type`, `x-amz-meta-upload-id`, and expose header `ETag`.
   - Each bucket's lifecycle rule must auto-delete the `staging/` prefix after 1 day.
   - If both providers are disabled (default), initiation returns `503 UPLOAD_UNAVAILABLE`.
   - Cleanup interval: `app.storage.cleanup-interval` (defaults to legacy `app.storage.r2.cleanup-interval`, then `5m`).
+
+## Stored bucket locations
+
+V39 adds nullable `shared_upload_assets.storage_bucket` and widens
+`court_images.storage_key` to 255 characters. New uploads record their destination
+bucket. At startup, `UploadBucketBackfill` pins legacy rows with NULL bucket values
+to their enabled provider's current configured bucket; it never overwrites recorded
+locations. Deploy V39 with the existing bucket settings before changing bucket names.
+Disabled providers are backfilled when enabled, so keep their original bucket settings
+until that first startup completes. Neither image IDs nor object keys change.
+
+Completion, publication, signed reads and cleanup use persisted locations, including
+historical private workspaces. Credentials must retain access to those buckets.
+A CDN base applies only to its configured public bucket; historical buckets fall back
+to the existing content endpoint and signed reads instead of using a mismatched CDN URL.
+Gallery, ordinary court pages and sport lists resolve upload URLs in batches; legacy
+local images and S3 continue to use their existing API URLs.
 
 ## Special cases
 

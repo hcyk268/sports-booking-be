@@ -24,6 +24,11 @@ public class S3CompatibleObjectStorage implements ObjectStorage {
     private final S3Presigner presigner;
     private final String bucket;
     public StorageProvider provider() { return provider; }
+    public String bucketName() { return bucket; }
+    public ObjectStorage inBucket(String selected) {
+        return selected == null || selected.equals(bucket) ? this
+                : new S3CompatibleObjectStorage(provider, client, presigner, selected);
+    }
     public PutGrant presignPut(String key, String type, String uploadId, Duration ttl) {
         try {
             var request = PutObjectRequest.builder().bucket(bucket).key(key).contentType(type)

@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 
 @Service @RequiredArgsConstructor
 public class CourtImageService {
+    private final CourtResponseMapper responses;
     private final CourtRepository courtRepository;
     private final CourtImageRepository imageRepository;
     private final UploadService uploads;
@@ -31,7 +32,7 @@ public class CourtImageService {
         if (existing.isPresent()) {
             if (!existing.get().getCourt().getId().equals(courtId))
                 throw new ApiException(CourtErrorCode.COURT_IMAGE_NOT_FOUND);
-            return CourtImageResponse.forOwner(existing.get());
+            return responses.ownerImage(existing.get());
         }
         List<CourtImage> gallery = gallery(courtId);
         if (gallery.size() >= 10) throw new ApiException(CourtErrorCode.COURT_IMAGE_LIMIT);
@@ -44,17 +45,17 @@ public class CourtImageService {
         image.setSizeBytes(claimed.sizeBytes());
         image.setDisplayOrder(gallery.stream().mapToInt(CourtImage::getDisplayOrder).max().orElse(-1) + 1);
         image.setCover(gallery.isEmpty());
-        return CourtImageResponse.forOwner(imageRepository.saveAndFlush(image));
+        return responses.ownerImage(imageRepository.saveAndFlush(image));
     }
     @Transactional(readOnly = true)
     public List<CourtImageResponse> listOwned(UUID ownerId, UUID courtId) {
         ownedCourt(ownerId, courtId);
-        return gallery(courtId).stream().map(CourtImageResponse::forOwner).toList();
+        return responses.images(gallery(courtId), true);
     }
     @Transactional(readOnly = true)
     public List<CourtImageResponse> listPublic(UUID courtId) {
         activeCourt(courtId);
-        return gallery(courtId).stream().map(CourtImageResponse::from).toList();
+        return responses.images(gallery(courtId), false);
     }
     @Transactional(readOnly = true)
     public dev.booking.sports.shared.upload.UploadContracts.ReadAccess accessOwned(UUID ownerId, UUID courtId, UUID imageId) {
@@ -83,7 +84,7 @@ public class CourtImageService {
             selected.setCover(true);
             imageRepository.flush();
         }
-        return CourtImageResponse.forOwner(selected);
+        return responses.ownerImage(selected);
     }
     @Transactional
     public void delete(UUID ownerId, UUID courtId, UUID imageId) {

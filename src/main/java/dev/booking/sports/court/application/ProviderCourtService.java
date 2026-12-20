@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class ProviderCourtService {
+    private final CourtResponseMapper responses;
 
     private final CourtRepository courtRepository;
 
@@ -44,10 +45,7 @@ public class ProviderCourtService {
                 ownerId,
                 pageable);
 
-        List<CourtResponse> items = result.getContent()
-                .stream()
-                .map(CourtResponse::forOwner)
-                .toList();
+        List<CourtResponse> items = responses.courts(result.getContent(), true, java.util.Map.of());
 
         return PageResponse.of(
                 items,
@@ -67,6 +65,6 @@ public class ProviderCourtService {
                         new ApiException(
                                 CourtErrorCode.COURT_NOT_FOUND));
 
-        return CourtResponse.forOwner(court);
+        return responses.forOwner(court);
     }
 }

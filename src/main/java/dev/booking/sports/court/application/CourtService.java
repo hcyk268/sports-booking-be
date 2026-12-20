@@ -31,6 +31,7 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class CourtService {
+    private final CourtResponseMapper responses;
 
     private final CourtRepository courtRepository;
     private final SportRepository sportRepository;
@@ -56,7 +57,7 @@ public class CourtService {
         applyAmenitiesAndRules(court, request.amenities(), request.rules());
         court.setStatus(CourtStatus.DRAFT);
 
-        return CourtResponse.forOwner(courtRepository.saveAndFlush(court));
+        return responses.forOwner(courtRepository.saveAndFlush(court));
     }
 
     @Transactional
@@ -95,7 +96,7 @@ public class CourtService {
             court.setLatitude(request.location().latitude());
             court.setLongitude(request.location().longitude());
         }
-        return CourtResponse.forOwner(courtRepository.saveAndFlush(court));
+        return responses.forOwner(courtRepository.saveAndFlush(court));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -119,10 +120,7 @@ public class CourtService {
                 pageable);
 
         var details = cardDetails.load(result.map(Court::getId).getContent());
-        List<CourtResponse> items = result.getContent()
-                .stream()
-                .map(court -> CourtResponse.from(court, details.get(court.getId())))
-                .toList();
+        List<CourtResponse> items = responses.courts(result.getContent(), false, details);
 
         return PageResponse.of(
                 items,
@@ -143,7 +141,7 @@ public class CourtService {
                 .orElseThrow(() ->
                         new ApiException(CourtErrorCode.COURT_NOT_FOUND));
 
-        return CourtResponse.from(court);
+        return responses.from(court);
     }
 
     @Transactional
@@ -158,7 +156,7 @@ public class CourtService {
         }
 
         if (court.getStatus() == CourtStatus.ACTIVE) {
-            return CourtResponse.forOwner(court);
+            return responses.forOwner(court);
         }
 
         if (court.getStatus() != CourtStatus.DRAFT) {
@@ -167,7 +165,7 @@ public class CourtService {
         }
 
         court.setStatus(CourtStatus.ACTIVE);
-        return CourtResponse.forOwner(courtRepository.saveAndFlush(court));
+        return responses.forOwner(courtRepository.saveAndFlush(court));
     }
 
     private Sport assignableSport(UUID sportId) {
