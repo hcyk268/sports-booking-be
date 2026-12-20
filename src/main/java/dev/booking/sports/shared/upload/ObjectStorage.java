@@ -15,6 +15,9 @@ public interface ObjectStorage {
     void promote(String sourceKey, String destinationKey, String etag);
     URI presignGet(String key, Duration ttl);
     void delete(String key);
+    default void putVerified(String key, byte[] bytes, String contentType) {
+        throw new UnsupportedOperationException("Server-side image writes are not supported");
+    }
     default String bucketName() { return null; }
     default ObjectStorage inBucket(String bucket) {
         if (bucket == null || bucket.equals(bucketName())) return this;

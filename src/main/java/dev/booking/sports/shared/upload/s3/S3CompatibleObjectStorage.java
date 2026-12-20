@@ -71,6 +71,13 @@ public class S3CompatibleObjectStorage implements ObjectStorage {
                     .signatureDuration(ttl).getObjectRequest(request).build()).url().toString());
         } catch (SdkException ex) { throw translate(ex); }
     }
+    public void putVerified(String key, byte[] bytes, String contentType) {
+        try {
+            client.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType(contentType)
+                    .cacheControl("public, max-age=86400, s-maxage=604800").build(),
+                    software.amazon.awssdk.core.sync.RequestBody.fromBytes(bytes));
+        } catch (SdkException ex) { throw translate(ex); }
+    }
     public void delete(String key) {
         try { client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build()); }
         catch (SdkException ex) { throw translate(ex); }

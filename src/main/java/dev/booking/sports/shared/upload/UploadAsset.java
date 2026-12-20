@@ -26,6 +26,9 @@ public class UploadAsset extends BaseEntity {
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) private Status status;
     @Column(nullable = false) private Instant expiresAt;
     @Column(length = 100) private String etag;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "image_variants", nullable = false, columnDefinition = "jsonb")
+    private java.util.Map<String, ImageVariant> imageVariants = new java.util.HashMap<>();
     @Column(length = 63) private String storageBucket;
     // NULL preserves the original single-bucket routing for existing uploads.
     @Column(length = 63) private String workspaceBucket;

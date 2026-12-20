@@ -39,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class UploadWorkflowIntegrationTest extends BaseIntegrationTest {
     @Autowired MockMvc mvc;
+    @Autowired jakarta.persistence.EntityManager entityManager;
     @Autowired RabbitListenerEndpointRegistry listeners;
     @Autowired JdbcTemplate jdbc;
     @Autowired CourtRepository courts;
@@ -97,8 +98,14 @@ class UploadWorkflowIntegrationTest extends BaseIntegrationTest {
         mvc.perform(post("/api/v1/uploads/" + asset.getId() + "/complete")
                 .with(authentication(auth(owner, "PROVIDER")))).andExpect(status().isOk());
         verify(storage, never()).publish(any(), any());
-        String url = "https://cdn.sanviet.site/" + asset.getStorageKey();
-        when(storage.publicUrl(asset.getStorageKey())).thenReturn(URI.create(url));
+        assets.flush();
+        entityManager.clear();
+        asset = assets.findById(asset.getId()).orElseThrow();
+        assertThat(asset.getImageVariants()).containsOnlyKeys("thumbnail", "card", "detail");
+        assertThat(jdbc.queryForObject("SELECT image_variants->'detail'->>'width' FROM shared_upload_assets WHERE id = ?",
+                String.class, asset.getId())).isEqualTo("2");
+        String url = "https://cdn.sanviet.site/" + asset.getImageVariants().get("detail").key();
+        when(storage.publicUrl(anyString())).thenAnswer(call -> URI.create("https://cdn.sanviet.site/" + call.getArgument(0)));
         String gallery = "/api/v1/provider/courts/" + courtId + "/images";
         mvc.perform(post(gallery).with(authentication(auth(owner, "PROVIDER")))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"uploadId\":\"" + asset.getId() + "\"}"))

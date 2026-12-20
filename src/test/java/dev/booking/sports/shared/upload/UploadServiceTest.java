@@ -33,7 +33,7 @@ class UploadServiceTest {
         when(storage.provider()).thenReturn(StorageProvider.R2);
         storages = new ObjectStorageRegistry(List.of(storage), "r2");
         clearInvocations(storage);
-        service = new UploadService(repository, storages, new ImageVerifier(), List.of(policy));
+        service = new UploadService(repository, storages, new ImageVerifier(), new ImageOptimizer(), List.of(policy));
         var output = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png", output);
         png = output.toByteArray();
@@ -146,7 +146,7 @@ class UploadServiceTest {
         var s3 = mock(ObjectStorage.class);
         when(s3.provider()).thenReturn(StorageProvider.S3);
         var registry = new ObjectStorageRegistry(List.of(storage, s3), "s3");
-        var s3Service = new UploadService(repository, registry, new ImageVerifier(), List.of(policy));
+        var s3Service = new UploadService(repository, registry, new ImageVerifier(), new ImageOptimizer(), List.of(policy));
         when(repository.saveAndFlush(any())).thenAnswer(call -> {
             asset = call.getArgument(0); asset.setId(id); return asset;
         });
@@ -162,7 +162,7 @@ class UploadServiceTest {
         s3Service.claim(owner, id, "COURT_IMAGE", resource);
         when(repository.findById(id)).thenReturn(Optional.of(asset));
         URI url = URI.create("https://bucket.s3.ap-southeast-1.amazonaws.com/assets/id.png");
-        when(s3.presignGet(asset.getStorageKey(), Duration.ofSeconds(60))).thenReturn(url);
+        when(s3.presignGet(asset.getImageVariants().get("detail").key(), Duration.ofSeconds(60))).thenReturn(url);
         assertThat(s3Service.readUrl(id)).isEqualTo(url);
         s3Service.release(id);
         new UploadCleanup(repository, registry).clean(id);
@@ -178,7 +178,7 @@ class UploadServiceTest {
         var s3 = mock(ObjectStorage.class);
         when(s3.provider()).thenReturn(StorageProvider.S3);
         var registry = new ObjectStorageRegistry(List.of(storage, s3), "s3");
-        var switched = new UploadService(repository, registry, new ImageVerifier(), List.of(policy));
+        var switched = new UploadService(repository, registry, new ImageVerifier(), new ImageOptimizer(), List.of(policy));
         clearInvocations(s3);
         storedPng();
         switched.complete(owner, id);
@@ -186,7 +186,7 @@ class UploadServiceTest {
         asset.setStatus(ATTACHED);
         when(repository.findById(id)).thenReturn(Optional.of(asset));
         switched.readUrl(id);
-        verify(storage).presignGet(asset.getStorageKey(), Duration.ofSeconds(60));
+        verify(storage).presignGet(asset.getImageVariants().isEmpty() ? asset.getStorageKey() : asset.getImageVariants().get("detail").key(), Duration.ofSeconds(60));
         switched.release(id);
         new UploadCleanup(repository, registry).clean(id);
         verify(storage).delete(asset.getStagingKey());
@@ -195,7 +195,7 @@ class UploadServiceTest {
     }
 
     @Test void disabledStorageFailsBeforeSavingAnUpload() {
-        var disabled = new UploadService(repository, new ObjectStorageRegistry(List.of(), "s3"), new ImageVerifier(), List.of(policy));
+        var disabled = new UploadService(repository, new ObjectStorageRegistry(List.of(), "s3"), new ImageVerifier(), new ImageOptimizer(), List.of(policy));
         error(() -> disabled.initiate(owner, new InitiateRequest("COURT_IMAGE", resource, "a.png", "image/png", 1)), UploadErrorCode.UPLOAD_UNAVAILABLE);
         verify(repository, never()).saveAndFlush(any());
     }
@@ -276,5 +276,33 @@ class UploadServiceTest {
         assertThat(service.publicUrls(ids)).containsExactlyEntriesOf(Map.of(id, "https://cdn.sanviet.site/assets/test.png"));
         verify(repository).findAllById(ids);
         verify(repository, never()).findById(any());
+    }
+
+    @Test void completeWritesVerifiedRenditionsAndReadUsesDetailWithoutChangingOriginalMetadata() {
+        storedPng();
+        service.complete(owner,id);
+        assertThat(asset.getImageVariants()).containsOnlyKeys("thumbnail","card","detail");
+        assertThat(asset.getContentType()).isEqualTo("image/png");
+        assertThat(asset.getSizeBytes()).isEqualTo(png.length);
+        var detail=asset.getImageVariants().get("detail");
+        verify(storage).putVerified(eq(detail.key()),any(byte[].class),eq("image/png"));
+        service.claim(owner,id,"COURT_IMAGE",resource);
+        verify(storage).publish(null,detail.key());
+        when(repository.findById(id)).thenReturn(Optional.of(asset));
+        service.readUrl(id);
+        verify(storage).presignGet(detail.key(),Duration.ofSeconds(60));
+    }
+
+    @Test void failedRenditionWriteStaysPendingAndCleanupRemovesAllPlannedKeys() {
+        storedPng();
+        doThrow(new ApiException(UploadErrorCode.UPLOAD_UNAVAILABLE)).when(storage)
+                .putVerified(anyString(),any(byte[].class),anyString());
+        error(() -> service.complete(owner,id),UploadErrorCode.UPLOAD_UNAVAILABLE);
+        assertThat(asset.getStatus()).isEqualTo(PENDING);
+        assertThat(asset.getImageVariants()).isEmpty();
+        asset.setExpiresAt(Instant.now().minusSeconds(1));
+        new UploadCleanup(repository,storages).clean(id);
+        for(String key: ImageOptimizer.keys(asset.getStorageKey(),asset.getContentType())) verify(storage).delete(key);
+        assertThat(asset.getStatus()).isEqualTo(DELETED);
     }
 }

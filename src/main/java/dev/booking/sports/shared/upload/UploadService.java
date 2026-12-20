@@ -20,13 +20,15 @@ public class UploadService {
     private final UploadAssetRepository repository;
     private final ObjectStorageRegistry storages;
     private final ImageVerifier verifier;
+    private final ImageOptimizer optimizer;
     private final Map<String, UploadPolicy> policies;
 
     public UploadService(UploadAssetRepository repository, ObjectStorageRegistry storages,
-                         ImageVerifier verifier, List<UploadPolicy> policies) {
+                         ImageVerifier verifier, ImageOptimizer optimizer, List<UploadPolicy> policies) {
         this.repository = repository;
         this.storages = storages;
         this.verifier = verifier;
+        this.optimizer = optimizer;
         this.policies = policies.stream().collect(Collectors.toUnmodifiableMap(UploadPolicy::purpose, Function.identity()));
     }
 
@@ -83,9 +85,18 @@ public class UploadService {
             throw new ApiException(UploadErrorCode.UPLOAD_INVALID);
         byte[] bytes = storage.readForValidation(asset.getStagingKey(), metadata.etag(), (int) asset.getSizeBytes());
         if (bytes.length != asset.getSizeBytes()) throw new ApiException(UploadErrorCode.UPLOAD_INVALID);
-        verifier.verify(bytes, asset.getContentType());
+        var image = verifier.decode(bytes, asset.getContentType());
+        Map<String, ImageOptimizer.Rendered> rendered;
+        try { rendered = optimizer.optimize(image, bytes, asset.getContentType(), asset.getStorageKey()); }
+        finally { image.flush(); }
         // Conditional copy freezes the checked bytes at a key the browser cannot write.
         storage.promote(asset.getStagingKey(), asset.getStorageKey(), metadata.etag());
+        Map<String, ImageVariant> variants = new java.util.HashMap<>();
+        for (var rendition : rendered.values().stream().distinct().toList()) {
+            storage.putVerified(rendition.metadata().key(), rendition.bytes(), rendition.metadata().contentType());
+        }
+        rendered.forEach((name, rendition) -> variants.put(name, rendition.metadata()));
+        asset.setImageVariants(variants);
         asset.setEtag(metadata.etag());
         asset.setStatus(READY);
         return VerifiedUpload.from(asset);
@@ -99,7 +110,10 @@ public class UploadService {
             throw new ApiException(UploadErrorCode.UPLOAD_NOT_FOUND);
         requireUnexpired(asset);
         if (asset.getStatus() != READY) throw new ApiException(UploadErrorCode.UPLOAD_NOT_READY);
-        storageFor(asset).publish(asset.getWorkspaceBucket(), asset.getStorageKey());
+        ObjectStorage storage = storageFor(asset);
+        storage.publish(asset.getWorkspaceBucket(), asset.getStorageKey());
+        for (String key : asset.getImageVariants().values().stream().map(ImageVariant::key).distinct().toList())
+            storage.publish(asset.getWorkspaceBucket(), key);
         asset.setStatus(ATTACHED);
         return new ClaimedUpload(asset.getId(), asset.getStorageKey(), asset.getContentType(), asset.getSizeBytes());
     }
@@ -109,29 +123,51 @@ public class UploadService {
     public URI readUrl(UUID uploadId) {
         UploadAsset asset = repository.findById(uploadId).orElseThrow(() -> new ApiException(UploadErrorCode.UPLOAD_NOT_FOUND));
         if (asset.getStatus() != ATTACHED) throw new ApiException(UploadErrorCode.UPLOAD_NOT_FOUND);
-        return storageFor(asset).presignGet(asset.getStorageKey(), Duration.ofSeconds(60));
+        String key = asset.getImageVariants().containsKey("detail")
+                ? asset.getImageVariants().get("detail").key() : asset.getStorageKey();
+        return storageFor(asset).presignGet(key, Duration.ofSeconds(60));
     }
 
-    /** Returns only a stable public URL; private providers keep their existing API URL. */
+    /** Stable CDN URL for a completed attachment; null keeps the existing private API fallback. */
     @Transactional(readOnly = true)
     public String publicUrl(UUID uploadId) {
         UploadAsset asset = repository.findById(uploadId).orElse(null);
-        if (asset == null || asset.getStatus() != ATTACHED) return null;
-        URI url = storageFor(asset).publicUrl(asset.getStorageKey());
-        return url == null ? null : url.toString();
+        ImageLinks links = asset == null ? null : imageLinks(asset);
+        return links == null ? null : links.url();
     }
 
-    /** Resolve a gallery/page in one query; never cache URLs across requests. */
     @Transactional(readOnly = true)
     public Map<UUID, String> publicUrls(java.util.Collection<UUID> uploadIds) {
+        return publicImages(uploadIds).entrySet().stream().collect(Collectors.toUnmodifiableMap(
+                Map.Entry::getKey, entry -> entry.getValue().url()));
+    }
+
+    /** One metadata query for all renditions in a gallery/page. */
+    @Transactional(readOnly = true)
+    public Map<UUID, ImageLinks> publicImages(java.util.Collection<UUID> uploadIds) {
         if (uploadIds.isEmpty()) return Map.of();
-        Map<UUID, String> urls = new java.util.HashMap<>();
+        Map<UUID, ImageLinks> urls = new java.util.HashMap<>();
         for (UploadAsset asset : repository.findAllById(new java.util.HashSet<>(uploadIds))) {
-            if (asset.getStatus() != ATTACHED) continue;
-            URI url = storageFor(asset).publicUrl(asset.getStorageKey());
-            if (url != null) urls.put(asset.getId(), url.toString());
+            ImageLinks links = imageLinks(asset);
+            if (links != null) urls.put(asset.getId(), links);
         }
         return Map.copyOf(urls);
+    }
+
+    private ImageLinks imageLinks(UploadAsset asset) {
+        if (asset.getStatus() != ATTACHED) return null;
+        ObjectStorage storage = storageFor(asset);
+        String defaultKey = asset.getImageVariants().containsKey("detail")
+                ? asset.getImageVariants().get("detail").key() : asset.getStorageKey();
+        URI url = storage.publicUrl(defaultKey);
+        if (url == null) return null;
+        Map<String, VariantLink> variants = new java.util.HashMap<>();
+        asset.getImageVariants().forEach((name, variant) -> {
+            URI link = storage.publicUrl(variant.key());
+            if (link != null) variants.put(name, new VariantLink(link.toString(), variant.width(),
+                    variant.height(), variant.sizeBytes(), variant.contentType()));
+        });
+        return new ImageLinks(url.toString(), Map.copyOf(variants));
     }
 
     private ObjectStorage storageFor(UploadAsset asset) {

@@ -26,6 +26,13 @@ public class UploadCleanup {
         workspace.delete(asset.getStagingKey());
         workspace.delete(asset.getStorageKey());
         if (asset.getWorkspaceBucket() != null) storage.delete(asset.getStorageKey());
+        // Derive all planned keys too: a failed complete/DB rollback may leave partial renditions.
+        var variantKeys = new java.util.HashSet<>(ImageOptimizer.keys(asset.getStorageKey(), asset.getContentType()));
+        asset.getImageVariants().values().forEach(variant -> variantKeys.add(variant.key()));
+        for (String key : variantKeys) {
+            workspace.delete(key);
+            if (asset.getWorkspaceBucket() != null) storage.delete(key);
+        }
         asset.setStatus(DELETED);
     }
 }

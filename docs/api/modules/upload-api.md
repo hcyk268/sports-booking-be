@@ -78,6 +78,43 @@ to the existing content endpoint and signed reads instead of using a mismatched 
 Gallery, ordinary court pages and sport lists resolve upload URLs in batches; legacy
 local images and S3 continue to use their existing API URLs.
 
+## Image resizing and compression
+
+V40 adds `shared_upload_assets.image_variants` (JSONB, default `{}`). Existing image
+keys, MIME types and byte counts continue to describe the original upload. Existing
+images keep their current URLs; this release does not reprocess production images.
+
+During completion, BE decodes the verified PNG/JPEG once and generates three variants:
+
+| Variant | Maximum long edge | Use |
+| --- | --- | --- |
+| `thumbnail` | 400 px | Sport icons and small thumbnails |
+| `card` | 800 px | Court cover images |
+| `detail` | 1600 px | Gallery/detail images and existing content endpoints |
+
+Aspect ratio is preserved and small images are never enlarged. Equal output dimensions
+share one object. JPEG uses quality 0.82; PNG uses lossless compression and retains alpha.
+An unchanged image keeps its original bytes when re-encoding would make it larger.
+JPEG EXIF orientation is applied before resizing. Encoding uses Java ImageIO, with no
+new native dependencies; WebP is not generated in this release.
+
+Renditions are written by BE to the same private workspace as the verified original.
+Claim publishes the original and unique rendition keys; failed publication leaves the
+asset READY and can be retried. Cleanup removes both recorded and deterministic planned
+keys so failed completion does not leave partial renditions indefinitely.
+
+For R2 CDN delivery, `CourtImageResponse.url` selects the detail rendition and the optional
+`variants` object exposes `thumbnail`, `card`, `detail` links with `url`, actual `width`,
+`height`, `sizeBytes`, and `contentType`. `coverImageUrl` selects the card rendition;
+`SportResponse.imageUrl` selects the thumbnail. Legacy DTOs omit the empty variants map.
+Private/S3 content URLs stay compatible and signed reads select the detail rendition.
+FE can adopt `variants` for `srcset`; its existing `url`/`coverImageUrl` fields already
+benefit for newly completed uploads without a contract-breaking change.
+
+Resize runs synchronously within the existing completion request and its upload limits.
+No queue/worker or automatic migration of existing image bytes is introduced. Apply V40
+through Flyway when deploying this release; do not rewrite V38/V39 already applied.
+
 ## Special cases
 
 | Case | Behavior |
