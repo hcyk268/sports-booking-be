@@ -33,6 +33,9 @@ import dev.booking.sports.payment.domain.repository.*;
 import dev.booking.sports.payment.infrastructure.sepay.SePayOrderClient;
 import dev.booking.sports.payment.infrastructure.redis.PaymentLockManager;
 import dev.booking.sports.shared.exception.ApiException;
+import dev.booking.sports.shared.upload.ObjectStorage;
+import dev.booking.sports.shared.upload.ObjectStorageRegistry;
+import dev.booking.sports.shared.upload.StorageProvider;
 import dev.booking.sports.support.*;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -61,6 +64,7 @@ class PaymentOperationsIntegrationTest extends BaseIntegrationTest {
     @Autowired dev.booking.sports.shared.outbox.OutboxRepository outbox;
     @Autowired dev.booking.sports.booking.infrastructure.outbox.BookingOutboxPublicationHandler bookingPublisher;
     @MockitoBean SePayOrderClient gateway;
+    @MockitoBean ObjectStorageRegistry storages;
     UUID actor, booking, court, payment, attempt, receipt;
     String invoice, gatewayOrder, transactionId;
     Instant now;
@@ -221,6 +225,8 @@ class PaymentOperationsIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void completionClaimsOnlyReadyEvidenceForThisAdminAndRefund() throws Exception {
+        ObjectStorage storage = mock(ObjectStorage.class);
+        when(storages.forProvider(StorageProvider.R2)).thenReturn(storage);
         var refund = refunds.create(actor, "evidence-refund", createRequest(10000));
         refunds.start(refund.id(), actor, refund.version());
         UUID asset = UUID.randomUUID();
@@ -232,9 +238,11 @@ class PaymentOperationsIntegrationTest extends BaseIntegrationTest {
         String path = base()+"/"+refund.id()+"/completion";
         var request = new CompleteRefundRequest(1L,"PROOF-REF",asset,"");
         postAdmin(path,request,"proof",400);
+        verifyNoInteractions(storage);
         jdbc.update("update shared_upload_assets set purpose='REFUND_EVIDENCE' where id=?",asset);
         postAdmin(path,request,"proof",200);
         postAdmin(path,request,"proof",200);
+        verify(storage, times(1)).publish(null, "final/" + asset);
         assertThat(jdbc.queryForObject("select status from shared_upload_assets where id=?",String.class,asset)).isEqualTo("ATTACHED");
     }
 
