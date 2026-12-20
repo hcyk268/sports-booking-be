@@ -10,7 +10,8 @@ import dev.booking.sports.shared.exception.ApiException;
 
 @Component
 public class ImageVerifier {
-    public void verify(byte[] bytes, String declaredType) {
+    public void verify(byte[] bytes, String declaredType) { decode(bytes, declaredType).flush(); }
+    public java.awt.image.BufferedImage decode(byte[] bytes, String declaredType) {
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) throw invalid();
@@ -24,7 +25,9 @@ public class ImageVerifier {
                 int width = reader.getWidth(0), height = reader.getHeight(0);
                 if (width < 1 || height < 1 || width > 6000 || height > 6000
                         || (long) width * height > 20_000_000) throw invalid();
-                if (reader.read(0) == null) throw invalid();
+                var image = reader.read(0);
+                if (image == null) throw invalid();
+                return image;
             } finally { reader.dispose(); }
         } catch (IOException | IllegalArgumentException ex) { throw invalid(); }
     }

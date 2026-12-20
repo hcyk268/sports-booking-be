@@ -39,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class UploadWorkflowIntegrationTest extends BaseIntegrationTest {
     @Autowired MockMvc mvc;
+    @Autowired jakarta.persistence.EntityManager entityManager;
     @Autowired RabbitListenerEndpointRegistry listeners;
     @Autowired JdbcTemplate jdbc;
     @Autowired CourtRepository courts;
@@ -82,6 +83,39 @@ class UploadWorkflowIntegrationTest extends BaseIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(initiation())).andExpect(status().isCreated());
         return assets.findAll().stream().filter(value -> value.getOwnerId().equals(owner) && !previousIds.contains(value.getId())).findFirst().orElseThrow();
     }
+    @Test void cdnWorkflowPersistsWorkspaceAndReturnsDirectDtoUrls() throws Exception {
+        ObjectStorage workspace = mock(ObjectStorage.class);
+        when(storage.workspaceBucket()).thenReturn("sportbooking-private");
+        when(storage.workspace("sportbooking-private")).thenReturn(workspace);
+        when(workspace.presignPut(anyString(), anyString(), anyString(), any())).thenReturn(
+                new ObjectStorage.PutGrant(URI.create("https://test.r2.cloudflarestorage.com/sportbooking-private/staging/test"), Map.of()));
+        UploadAsset asset = begin();
+        assertThat(jdbc.queryForObject("SELECT workspace_bucket FROM shared_upload_assets WHERE id = ?",
+                String.class, asset.getId())).isEqualTo("sportbooking-private");
+        when(workspace.head(asset.getStagingKey())).thenReturn(new ObjectStorage.Metadata(
+                png.length, "image/png", "etag", Map.of("upload-id", asset.getId().toString())));
+        when(workspace.readForValidation(asset.getStagingKey(), "etag", png.length)).thenReturn(png);
+        mvc.perform(post("/api/v1/uploads/" + asset.getId() + "/complete")
+                .with(authentication(auth(owner, "PROVIDER")))).andExpect(status().isOk());
+        verify(storage, never()).publish(any(), any());
+        assets.flush();
+        entityManager.clear();
+        asset = assets.findById(asset.getId()).orElseThrow();
+        assertThat(asset.getImageVariants()).containsOnlyKeys("thumbnail", "card", "detail");
+        assertThat(jdbc.queryForObject("SELECT image_variants->'detail'->>'width' FROM shared_upload_assets WHERE id = ?",
+                String.class, asset.getId())).isEqualTo("2");
+        String url = "https://cdn.sanviet.site/" + asset.getImageVariants().get("detail").key();
+        when(storage.publicUrl(anyString())).thenAnswer(call -> URI.create("https://cdn.sanviet.site/" + call.getArgument(0)));
+        String gallery = "/api/v1/provider/courts/" + courtId + "/images";
+        mvc.perform(post(gallery).with(authentication(auth(owner, "PROVIDER")))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"uploadId\":\"" + asset.getId() + "\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.url").value(url));
+        verify(storage).publish("sportbooking-private", asset.getStorageKey());
+        mvc.perform(get(gallery).with(authentication(auth(owner, "PROVIDER"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].url").value(url));
+        verify(storage, never()).presignGet(anyString(), any());
+    }
+
     @ParameterizedTest @EnumSource(StorageProvider.class)
     void realDatabaseWorkflowVerifiesAttachesAndPreservesDraftPrivacy(StorageProvider provider) throws Exception {
         when(storage.provider()).thenReturn(provider);
@@ -263,5 +297,22 @@ class UploadWorkflowIntegrationTest extends BaseIntegrationTest {
         mvc.perform(post("/api/v1/uploads/" + id + "/complete").with(admin))
                 .andExpect(status().isOk());
         return id;
+    }
+
+    @Test void bucketBackfillPinsLegacyLocationsOnlyOnceAndNewUploadsRecordBucket() throws Exception {
+        UploadAsset legacy = begin();
+        when(storages.enabledProviders()).thenReturn(Set.of(StorageProvider.R2));
+        when(storage.bucketName()).thenReturn("original-public");
+        var backfill = new UploadBucketBackfill(storages, jdbc);
+        backfill.run(null);
+        assertThat(jdbc.queryForObject("SELECT storage_bucket FROM shared_upload_assets WHERE id = ?",
+                String.class, legacy.getId())).isEqualTo("original-public");
+        when(storage.bucketName()).thenReturn("new-public");
+        backfill.run(null);
+        assertThat(jdbc.queryForObject("SELECT storage_bucket FROM shared_upload_assets WHERE id = ?",
+                String.class, legacy.getId())).isEqualTo("original-public");
+        UploadAsset fresh = begin();
+        assertThat(jdbc.queryForObject("SELECT storage_bucket FROM shared_upload_assets WHERE id = ?",
+                String.class, fresh.getId())).isEqualTo("new-public");
     }
 }

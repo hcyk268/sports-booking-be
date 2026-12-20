@@ -55,10 +55,65 @@ Base path: `/api/v1/uploads`.
   - Both providers may be enabled together. Each upload persists `storageProvider`; completing, reading, and deleting always use that original provider, even after changing the default. Migration V26 assigns existing uploads to R2.
   - Keep the original provider and bucket configuration enabled while those assets remain in use. Changing the default does not copy files between buckets. Disabling an asset's provider returns `503 UPLOAD_UNAVAILABLE` for its storage operations.
   - Private Cloudflare R2 bucket with S3-compatible API credentials, or private Amazon S3 bucket with its region and AWS credentials/IAM role.
+  - Optional [R2 CDN delivery](../../guides/r2-cdn.md): keep `R2_BUCKET_NAME` as the public assets bucket, set a distinct `R2_PRIVATE_BUCKET_NAME` for staging/READY files, and set `R2_PUBLIC_URL` to the HTTPS CDN base. New R2 uploads stay private until claim publishes the verified asset. Court/gallery/cover/sport DTOs then return stable CDN URLs; legacy/S3 URLs and existing content endpoints remain compatible. V38 preserves old single-bucket routing with a nullable `workspace_bucket` column.
   - Bucket CORS must allow `PUT`, `GET`, `HEAD`, headers `content-type`, `x-amz-meta-upload-id`, and expose header `ETag`.
   - Each bucket's lifecycle rule must auto-delete the `staging/` prefix after 1 day.
   - If both providers are disabled (default), initiation returns `503 UPLOAD_UNAVAILABLE`.
   - Cleanup interval: `app.storage.cleanup-interval` (defaults to legacy `app.storage.r2.cleanup-interval`, then `5m`).
+
+## Stored bucket locations
+
+V39 adds nullable `shared_upload_assets.storage_bucket` and widens
+`court_images.storage_key` to 255 characters. New uploads record their destination
+bucket. At startup, `UploadBucketBackfill` pins legacy rows with NULL bucket values
+to their enabled provider's current configured bucket; it never overwrites recorded
+locations. Deploy V39 with the existing bucket settings before changing bucket names.
+Disabled providers are backfilled when enabled, so keep their original bucket settings
+until that first startup completes. Neither image IDs nor object keys change.
+
+Completion, publication, signed reads and cleanup use persisted locations, including
+historical private workspaces. Credentials must retain access to those buckets.
+A CDN base applies only to its configured public bucket; historical buckets fall back
+to the existing content endpoint and signed reads instead of using a mismatched CDN URL.
+Gallery, ordinary court pages and sport lists resolve upload URLs in batches; legacy
+local images and S3 continue to use their existing API URLs.
+
+## Image resizing and compression
+
+V40 adds `shared_upload_assets.image_variants` (JSONB, default `{}`). Existing image
+keys, MIME types and byte counts continue to describe the original upload. Existing
+images keep their current URLs; this release does not reprocess production images.
+
+During completion, BE decodes the verified PNG/JPEG once and generates three variants:
+
+| Variant | Maximum long edge | Use |
+| --- | --- | --- |
+| `thumbnail` | 400 px | Sport icons and small thumbnails |
+| `card` | 800 px | Court cover images |
+| `detail` | 1600 px | Gallery/detail images and existing content endpoints |
+
+Aspect ratio is preserved and small images are never enlarged. Equal output dimensions
+share one object. JPEG uses quality 0.82; PNG uses lossless compression and retains alpha.
+An unchanged image keeps its original bytes when re-encoding would make it larger.
+JPEG EXIF orientation is applied before resizing. Encoding uses Java ImageIO, with no
+new native dependencies; WebP is not generated in this release.
+
+Renditions are written by BE to the same private workspace as the verified original.
+Claim publishes the original and unique rendition keys; failed publication leaves the
+asset READY and can be retried. Cleanup removes both recorded and deterministic planned
+keys so failed completion does not leave partial renditions indefinitely.
+
+For R2 CDN delivery, `CourtImageResponse.url` selects the detail rendition and the optional
+`variants` object exposes `thumbnail`, `card`, `detail` links with `url`, actual `width`,
+`height`, `sizeBytes`, and `contentType`. `coverImageUrl` selects the card rendition;
+`SportResponse.imageUrl` selects the thumbnail. Legacy DTOs omit the empty variants map.
+Private/S3 content URLs stay compatible and signed reads select the detail rendition.
+FE can adopt `variants` for `srcset`; its existing `url`/`coverImageUrl` fields already
+benefit for newly completed uploads without a contract-breaking change.
+
+Resize runs synchronously within the existing completion request and its upload limits.
+No queue/worker or automatic migration of existing image bytes is introduced. Apply V40
+through Flyway when deploying this release; do not rewrite V38/V39 already applied.
 
 ## Special cases
 

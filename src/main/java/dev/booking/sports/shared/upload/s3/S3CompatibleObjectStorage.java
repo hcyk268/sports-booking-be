@@ -24,6 +24,11 @@ public class S3CompatibleObjectStorage implements ObjectStorage {
     private final S3Presigner presigner;
     private final String bucket;
     public StorageProvider provider() { return provider; }
+    public String bucketName() { return bucket; }
+    public ObjectStorage inBucket(String selected) {
+        return selected == null || selected.equals(bucket) ? this
+                : new S3CompatibleObjectStorage(provider, client, presigner, selected);
+    }
     public PutGrant presignPut(String key, String type, String uploadId, Duration ttl) {
         try {
             var request = PutObjectRequest.builder().bucket(bucket).key(key).contentType(type)
@@ -64,6 +69,13 @@ public class S3CompatibleObjectStorage implements ObjectStorage {
                     .responseCacheControl("private, no-store").build();
             return URI.create(presigner.presignGetObject(GetObjectPresignRequest.builder()
                     .signatureDuration(ttl).getObjectRequest(request).build()).url().toString());
+        } catch (SdkException ex) { throw translate(ex); }
+    }
+    public void putVerified(String key, byte[] bytes, String contentType) {
+        try {
+            client.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType(contentType)
+                    .cacheControl("public, max-age=86400, s-maxage=604800").build(),
+                    software.amazon.awssdk.core.sync.RequestBody.fromBytes(bytes));
         } catch (SdkException ex) { throw translate(ex); }
     }
     public void delete(String key) {

@@ -21,7 +21,7 @@ public class CourtImage extends BaseEntity {
     @Column(name = "upload_id", unique = true)
     private UUID uploadId;
 
-    @Column(name = "storage_key", nullable = false, unique = true, length = 100)
+    @Column(name = "storage_key", nullable = false, unique = true, length = 255)
     private String storageKey;
 
     @Column(name = "content_type", nullable = false, length = 40)

@@ -22,5 +22,7 @@ public final class UploadContracts {
         }
     }
     public record ReadAccess(URI url) {}
+    public record VariantLink(String url, int width, int height, long sizeBytes, String contentType) {}
+    public record ImageLinks(String url, Map<String, VariantLink> variants) {}
     public record ClaimedUpload(UUID id, String storageKey, String contentType, long sizeBytes) {}
 }
